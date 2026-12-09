@@ -10,6 +10,8 @@ import ghidra.app.util.importer.MessageLog;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.ArrayDataType;
 import ghidra.program.model.data.ByteDataType;
+import ghidra.program.model.data.DataUtilities;
+import ghidra.program.model.data.DataUtilities.ClearDataMode;
 import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.SourceType;
@@ -75,20 +77,30 @@ final class FindingMarkup {
 						address, e.getMessage()));
 			}
 
-			// Try to create an array
-			ArrayDataType dt = new ArrayDataType(new ByteDataType(), finding.length(), 1);
-			try {
-				program.getListing().createData(address, dt);
-			} catch (CodeUnitInsertionException e) {
-				// We failed to attach the datatype, this is probably due to existing data
-				// If that's the case, we probably don't want to overwrite it...
-				Msg.warn(this, "Could not apply datatype for crypt constant", e);
-			}
+			applyByteArray(address, finding.length());
 		}
 
 		// Add a bookmark, so that every finding is listed in the Bookmarks window
 		program.getBookmarkManager().setBookmark(address, BookmarkType.ANALYSIS, BOOKMARK_CATEGORY,
 				describe(findings));
+	}
+
+	/**
+	 * Types the bytes of a finding as a byte array, unless something with a real
+	 * type is already defined there.
+	 */
+	private void applyByteArray(Address address, int length) {
+		ArrayDataType dt = new ArrayDataType(ByteDataType.dataType, length, 1);
+		try {
+			// Undefined data left behind by other analysis (undefined1, undefined4...)
+			// carries no information and is replaced. Anything else is kept.
+			DataUtilities.createData(program, address, dt, -1,
+					ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
+		} catch (CodeUnitInsertionException e) {
+			// An instruction or typed data is in the way. That is a normal outcome,
+			// and the label and bookmark still mark the spot.
+			Msg.debug(this, String.format("Left existing code or data at %s as it is", address));
+		}
 	}
 
 	/** @return for example "SHA256_K (256 bytes), SHACAL2_K (256 bytes)" */

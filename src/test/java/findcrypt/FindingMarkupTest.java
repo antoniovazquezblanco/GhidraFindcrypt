@@ -2,6 +2,7 @@ package findcrypt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
 
@@ -13,8 +14,11 @@ import org.junit.jupiter.api.Test;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.program.database.ProgramBuilder;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.data.DWordDataType;
+import ghidra.program.model.data.Undefined4DataType;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkType;
+import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.util.task.TaskMonitor;
@@ -70,6 +74,42 @@ class FindingMarkupTest {
 		Bookmark bookmark = program.getBookmarkManager().getBookmark(address, BookmarkType.ANALYSIS,
 			FindingMarkup.BOOKMARK_CATEGORY);
 		return bookmark == null ? null : bookmark.getComment();
+	}
+
+	/** @return the name of the data type applied at the address, or null if there is none */
+	private String dataTypeAt(long offset) {
+		Data data = program.getListing().getDefinedDataAt(builder.addr(offset));
+		return data == null ? null : data.getDataType().getName();
+	}
+
+	@Test
+	void typesTheBytesAsAByteArray() throws Exception {
+		markUp(finding(0x1234, TABLE));
+
+		assertEquals("byte[16]", dataTypeAt(0x1234));
+	}
+
+	@Test
+	void replacesUndefinedDataLeftByOtherAnalysis() throws Exception {
+		builder.applyDataType("0x1238", Undefined4DataType.dataType);
+
+		markUp(finding(0x1234, TABLE));
+
+		assertEquals("byte[16]", dataTypeAt(0x1234));
+	}
+
+	@Test
+	void keepsDataThatAlreadyHasARealType() throws Exception {
+		builder.applyDataType("0x1238", DWordDataType.dataType);
+
+		markUp(finding(0x1234, TABLE));
+
+		assertNull(dataTypeAt(0x1234));
+		assertEquals("dword", dataTypeAt(0x1238));
+		// The finding is still recorded
+		assertNotNull(labelAt(0x1234, "CRYPT_TABLE"));
+		assertEquals("TABLE (16 bytes)", bookmarkAt(0x1234));
+		assertEquals("", log.toString());
 	}
 
 	@Test
