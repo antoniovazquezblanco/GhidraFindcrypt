@@ -24,16 +24,10 @@ import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.framework.Application;
-import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSetView;
-import ghidra.program.model.data.ArrayDataType;
-import ghidra.program.model.data.ByteDataType;
 import ghidra.program.model.listing.Program;
-import ghidra.program.model.symbol.SourceType;
-import ghidra.program.model.util.CodeUnitInsertionException;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
-import ghidra.util.exception.InvalidInputException;
 import ghidra.util.task.TaskMonitor;
 
 /**
@@ -94,34 +88,12 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 		// Find every signature in the newly added address range, in one pass over memory
 		SignatureSearcher searcher = new SignatureSearcher(database.getSignatures());
 
+		// ...and record each one in the program
+		FindingMarkup markup = new FindingMarkup(program, log);
+
 		for (Finding finding : searcher.search(program, set, monitor)) {
 			monitor.checkCancelled();
-
-			CryptSignature signature = finding.signature();
-			Address found_addr = finding.address();
-
-			Msg.info(this, String.format("Labelled %s @ %s - %d bytes", signature.getName(),
-					found_addr.toString(), signature.getBytes().length));
-			try {
-				// Add a symbol
-				program.getSymbolTable().createLabel(found_addr, "CRYPT_" + signature.getName(), SourceType.ANALYSIS);
-
-				// Add a comment
-				program.getListing().setComment(found_addr, 0, String.format("Crypt constant %s - %d bytes",
-						signature.getName(), signature.getBytes().length));
-
-				// Try to create an array
-				ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
-				try {
-					program.getListing().createData(found_addr, dt);
-				} catch (CodeUnitInsertionException e) {
-					// We failed to attach the datatype, this is probably due to existing data
-					// If that's the case, we probably don't want to overwrite it...
-					Msg.warn(this, "Could not apply datatype for crypt constant", e);
-				}
-
-			} catch (InvalidInputException e) {
-				log.appendException(e);
+			if (!markup.apply(finding)) {
 				return false;
 			}
 		}
