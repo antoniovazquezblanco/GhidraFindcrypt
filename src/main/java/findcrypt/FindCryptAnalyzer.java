@@ -49,6 +49,15 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 		this.database = null;
 	}
 
+	/**
+	 * Creates an analyzer that searches for the given signatures instead of loading
+	 * the shipped database. This exists for tests.
+	 */
+	FindCryptAnalyzer(CryptDatabase database) {
+		this();
+		this.database = database;
+	}
+
 	@Override
 	public boolean getDefaultEnablement(Program program) {
 		// We're on by default
@@ -83,60 +92,47 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 			}
 		}
 
-		for (CryptSignature signature : database.getSignatures()) {
+		// Find every signature in the newly added address range, in one pass over memory
+		SignatureSearcher searcher = new SignatureSearcher(database.getSignatures());
+
+		for (Finding finding : searcher.search(program, set, monitor)) {
 			monitor.checkCancelled();
-			
-			// We'll start searching from the top of the newly added address range
-			Address search_from = set.getMinAddress();
-			
-			while (search_from != null) {
-				monitor.checkCancelled();
-				
-				// Starting at min_address, find the next occurrence of the bytes from the signature
-				Address found_addr = program.getMemory().findBytes(search_from,
-						signature.getBytes(), null, true, monitor);
-				
-				if (found_addr != null) {
-					Msg.info(this, String.format("Labelled %s @ %s - %d bytes", signature.getName(),
-							found_addr.toString(), signature.getBytes().length));
-					try {
-						// Add a symbol
-						program.getSymbolTable().createLabel(found_addr, "CRYPT_" + signature.getName(), SourceType.ANALYSIS);
-						
-						// Add a comment
-						program.getListing().setComment(found_addr, 0, String.format("Crypt constant %s - %d bytes",
-								signature.getName(), signature.getBytes().length));
-						
-						// Try to create an array
-						ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
-						try {
-							dt.setName("CRYPT_"+ signature.getName());
-						} catch (InvalidNameException e) {
-							Msg.error(this, "Failed to name datatype " + "CRYPT_" + signature.getName(), e);
-						}
-						
-						try {
-							program.getListing().createData(found_addr, dt);
-						} catch (CodeUnitInsertionException e) {
-							// We failed to attach the datatype, this is probably due to existing data
-							// If that's the case, we probably don't want to overwrite it...
-							Msg.warn(this, "Could not apply datatype for crypt constant", e);
-						}
-						
-					} catch (InvalidInputException e) {
-						log.appendException(e);
-						return false;
-					}
-					
-					// Now we search from the address after
-					search_from = found_addr.next();
-				} else {
-					// We didn't find anything... break
-					search_from = null;
+
+			CryptSignature signature = finding.signature();
+			Address found_addr = finding.address();
+
+			Msg.info(this, String.format("Labelled %s @ %s - %d bytes", signature.getName(),
+					found_addr.toString(), signature.getBytes().length));
+			try {
+				// Add a symbol
+				program.getSymbolTable().createLabel(found_addr, "CRYPT_" + signature.getName(), SourceType.ANALYSIS);
+
+				// Add a comment
+				program.getListing().setComment(found_addr, 0, String.format("Crypt constant %s - %d bytes",
+						signature.getName(), signature.getBytes().length));
+
+				// Try to create an array
+				ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
+				try {
+					dt.setName("CRYPT_"+ signature.getName());
+				} catch (InvalidNameException e) {
+					Msg.error(this, "Failed to name datatype " + "CRYPT_" + signature.getName(), e);
 				}
+
+				try {
+					program.getListing().createData(found_addr, dt);
+				} catch (CodeUnitInsertionException e) {
+					// We failed to attach the datatype, this is probably due to existing data
+					// If that's the case, we probably don't want to overwrite it...
+					Msg.warn(this, "Could not apply datatype for crypt constant", e);
+				}
+
+			} catch (InvalidInputException e) {
+				log.appendException(e);
+				return false;
 			}
 		}
-		
+
 		return true;
 	}
 	
