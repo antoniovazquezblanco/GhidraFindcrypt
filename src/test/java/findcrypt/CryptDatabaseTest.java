@@ -22,6 +22,30 @@ class CryptDatabaseTest {
 		return database;
 	}
 
+	private static CryptDatabase parse(String json, boolean bigEndian) throws IOException {
+		CryptDatabase database = new CryptDatabase(bigEndian);
+		database.parse(new StringReader(json));
+		return database;
+	}
+
+	private static byte[] bytesOf(CryptDatabase database, String name) {
+		return database.getSignatures()
+				.stream()
+				.filter(signature -> signature.getName().equals(name))
+				.findFirst()
+				.orElseThrow()
+				.getBytes();
+	}
+
+	/** One constant per word size, all with the same bytes as stored little-endian. */
+	private static final String WORDS = """
+		[
+		  {"name": "BYTES", "hexBytes": "0102030405060708"},
+		  {"name": "WORDS32", "wordLength": 4, "hexBytes": "0102030405060708"},
+		  {"name": "WORDS64", "wordLength": 8, "hexBytes": "0102030405060708"}
+		]
+		""";
+
 	private static String messageFor(String json) {
 		return assertThrows(IOException.class, () -> parse(json)).getMessage();
 	}
@@ -42,6 +66,31 @@ class CryptDatabaseTest {
 			first.getBytes());
 		assertArrayEquals(new byte[] { (byte) 0xDE, (byte) 0xAD, (byte) 0xBE, (byte) 0xEF },
 			database.getSignatures().get(1).getBytes());
+	}
+
+	@Test
+	void keepsEveryConstantAsStoredForLittleEndianPrograms() throws IOException {
+		CryptDatabase database = parse(WORDS, false);
+
+		byte[] asStored = { 1, 2, 3, 4, 5, 6, 7, 8 };
+		assertArrayEquals(asStored, bytesOf(database, "BYTES"));
+		assertArrayEquals(asStored, bytesOf(database, "WORDS32"));
+		assertArrayEquals(asStored, bytesOf(database, "WORDS64"));
+	}
+
+	@Test
+	void swapsEachWordForBigEndianPrograms() throws IOException {
+		CryptDatabase database = parse(WORDS, true);
+
+		assertArrayEquals(new byte[] { 4, 3, 2, 1, 8, 7, 6, 5 }, bytesOf(database, "WORDS32"));
+		assertArrayEquals(new byte[] { 8, 7, 6, 5, 4, 3, 2, 1 }, bytesOf(database, "WORDS64"));
+	}
+
+	@Test
+	void leavesByteConstantsAloneForBigEndianPrograms() throws IOException {
+		CryptDatabase database = parse(WORDS, true);
+
+		assertArrayEquals(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, bytesOf(database, "BYTES"));
 	}
 
 	@Test
