@@ -95,6 +95,21 @@ class FindCryptAnalyzerTest {
 	}
 
 	@Test
+	void reportsOnlyTheLongerOfTwoNestedSignatures() throws Exception {
+		// PREFIX is the first half of TABLE, as the MD4 state is the start of SHA-1's
+		database.addSignature("PREFIX", TABLE_HEX.substring(0, 16));
+		builder.setBytes("0x1234", TABLE_HEX);
+		builder.setBytes("0x1400", TABLE_HEX.substring(0, 16));
+
+		assertTrue(analyze(program.getMemory()));
+
+		assertNotNull(labelAt(0x1234, "CRYPT_TABLE"));
+		assertNull(labelAt(0x1234, "CRYPT_PREFIX"));
+		// On its own, the shorter signature is still reported
+		assertNotNull(labelAt(0x1400, "CRYPT_PREFIX"));
+	}
+
+	@Test
 	void keepsGoingWhenOneFindingCannotBeLabelled() throws Exception {
 		database.addSignature("NOT A VALID NAME", "0BADF00D");
 		builder.setBytes("0x1100", "0BADF00D");

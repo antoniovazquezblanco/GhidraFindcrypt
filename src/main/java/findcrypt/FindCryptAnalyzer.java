@@ -18,6 +18,7 @@ package findcrypt;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
+import java.util.List;
 
 import generic.jar.ResourceFile;
 import ghidra.app.services.AbstractAnalyzer;
@@ -87,10 +88,14 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 
 		// Find every signature in the newly added address range, in one pass over memory
 		SignatureSearcher searcher = new SignatureSearcher(database.getSignatures());
+		List<Finding> findings = searcher.search(program, set, monitor);
+
+		// ...keep the most specific finding where several cover the same bytes...
+		findings = FindingFilter.dropContained(findings);
 
 		// ...and record each one in the program
 		FindingMarkup markup = new FindingMarkup(program, log);
-		markup.apply(searcher.search(program, set, monitor), monitor);
+		markup.apply(findings, monitor);
 
 		return true;
 	}
