@@ -51,7 +51,7 @@ class FindCryptAnalyzerTest {
 		builder.createMemory("ram", "0x1000", 0x1000);
 		program = builder.getProgram();
 		database = new CryptDatabase();
-		database.addSignature("TABLE", TABLE_HEX);
+		database.addConstant("TABLE", TABLE_HEX);
 		analyzer = new FindCryptAnalyzer(database);
 		log = new MessageLog();
 	}
@@ -128,7 +128,7 @@ class FindCryptAnalyzerTest {
 	@Test
 	void reportsOnlyTheLongerOfTwoNestedSignatures() throws Exception {
 		// PREFIX is the first half of TABLE, as the MD4 state is the start of SHA-1's
-		database.addSignature("PREFIX", TABLE_HEX.substring(0, 16));
+		database.addConstant("PREFIX", TABLE_HEX.substring(0, 16));
 		builder.setBytes("0x1234", TABLE_HEX);
 		builder.setBytes("0x1400", TABLE_HEX.substring(0, 16));
 
@@ -142,7 +142,7 @@ class FindCryptAnalyzerTest {
 
 	@Test
 	void keepsGoingWhenOneFindingCannotBeLabelled() throws Exception {
-		database.addSignature("NOT A VALID NAME", "0BADF00D");
+		database.addConstant("NOT A VALID NAME", "0BADF00D");
 		builder.setBytes("0x1100", "0BADF00D");
 		builder.setBytes("0x1234", TABLE_HEX);
 
@@ -195,7 +195,7 @@ class FindCryptAnalyzerTest {
 
 	@Test
 	void shortConstantsCanBeIgnored() throws Exception {
-		database.addSignature("DELTA", "B979379E");
+		database.addConstant("DELTA", "B979379E");
 		builder.setBytes("0x1100", "B979379E");
 		builder.setBytes("0x1234", TABLE_HEX);
 		configure(options -> options.setInt(FindCryptAnalyzer.OPTION_MINIMUM_LENGTH, 8));
@@ -208,7 +208,7 @@ class FindCryptAnalyzerTest {
 
 	@Test
 	void shortConstantsAreReportedByDefault() throws Exception {
-		database.addSignature("DELTA", "B979379E");
+		database.addConstant("DELTA", "B979379E");
 		builder.setBytes("0x1100", "B979379E");
 
 		assertTrue(analyze(program.getMemory()));

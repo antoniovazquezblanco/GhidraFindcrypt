@@ -41,7 +41,7 @@ class DatabaseFileTest {
 	 * Constants that really are shared by two algorithms and are therefore listed
 	 * twice. Nothing else may share its bytes with another entry.
 	 */
-	private static final Set<Set<String>> KNOWN_IDENTICAL = Set.of(
+	static final Set<Set<String>> KNOWN_IDENTICAL = Set.of(
 		Set.of("SHA256_K", "SHACAL2_K"),
 		Set.of("Salsa_exp16k", "ChaChaInitStates_expanded16k"));
 

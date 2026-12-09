@@ -3,6 +3,8 @@ package findcrypt;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
@@ -11,76 +13,92 @@ import com.google.gson.reflect.TypeToken;
 import ghidra.util.Msg;
 
 /**
- * A simple data structure that deserializes {@link CryptSignature}
- * objects from a file.
+ * The constants we know of, read from a JSON file.
  *
  * @author torgo
  */
 public class CryptDatabase {
-	private final ArrayList<CryptSignature> signatures;
-	private final boolean bigEndian;
+
+	/** One entry of the JSON file, exactly as written there. */
+	private static final class Entry {
+		String name;
+		String hexBytes;
+		/** Absent from the file, and then 0, for constants made of single bytes. */
+		int wordLength;
+	}
+
+	private final List<CryptConstant> constants;
 
 	public CryptDatabase() {
-		this(false);
+		this.constants = new ArrayList<>();
 	}
 
 	/**
-	 * @param bigEndian true if the target program is big-endian; multi-byte
-	 *                  signatures (wordLength > 1) are then byte-swapped on load
-	 */
-	public CryptDatabase(boolean bigEndian) {
-		this.signatures = new ArrayList<>();
-		this.bigEndian = bigEndian;
-	}
-
-	/**
-	 * Reads every signature from a JSON database.
+	 * Reads every constant from a JSON database.
 	 *
 	 * @throws IOException if the database is not valid JSON or an entry is
 	 *                     malformed; the message names the offending entry
 	 */
 	public void parse(Reader reader) throws IOException {
 		Gson gson = new Gson();
-		final ArrayList<CryptSignature> loadedSignatures;
+		final ArrayList<Entry> entries;
 		try {
-			loadedSignatures = gson.fromJson(reader, new TypeToken<ArrayList<CryptSignature>>() {
+			entries = gson.fromJson(reader, new TypeToken<ArrayList<Entry>>() {
 			}.getType());
 		} catch (JsonParseException e) {
 			throw new IOException("The signature database is not valid JSON: " + e.getMessage(), e);
 		}
-		if (loadedSignatures == null) {
+		if (entries == null) {
 			throw new IOException("The signature database is empty");
 		}
 
 		int position = 0;
-		for (CryptSignature signature : loadedSignatures) {
+		for (Entry entry : entries) {
 			position++;
-			if (signature == null || signature.getName() == null || signature.getName().isBlank()) {
+			if (entry == null || entry.name == null || entry.name.isBlank()) {
 				throw new IOException("Signature number " + position + " has no name");
 			}
-			String name = signature.getName();
-			if (signature.getHexBytes() == null) {
-				throw new IOException("Signature '" + name + "' has no hexBytes");
+			if (entry.hexBytes == null) {
+				throw new IOException("Signature '" + entry.name + "' has no hexBytes");
 			}
 			try {
-				addSignature(name, signature.getHexBytes(), signature.getWordLength());
+				// A constant made of single bytes says nothing about its elements
+				addConstant(entry.name, entry.hexBytes, entry.wordLength == 0 ? 1 : entry.wordLength);
 			} catch (IllegalArgumentException e) {
-				throw new IOException("Signature '" + name + "': " + e.getMessage(), e);
+				throw new IOException("Signature '" + entry.name + "': " + e.getMessage(), e);
 			}
 		}
 	}
 	
-	public ArrayList<CryptSignature> getSignatures() {
-		return this.signatures;
-	}
-	
-	public void addSignature(String name, String hexString) {
-		addSignature(name, hexString, 1);
+	public List<CryptConstant> getConstants() {
+		return Collections.unmodifiableList(this.constants);
 	}
 
-	public void addSignature(String name, String hexString, int wordLength) {
-		CryptSignature sig = new CryptSignature(name, hexString, wordLength, this.bigEndian);
-		this.signatures.add(sig);
-		Msg.debug(this, String.format("Added signature: %s", sig.getName()));
+	/**
+	 * @return the byte sequences to search for: every constant in every byte
+	 *         order it can be stored in
+	 */
+	public List<CryptSignature> getSignatures() {
+		List<CryptSignature> signatures = new ArrayList<>();
+		for (CryptConstant constant : this.constants) {
+			signatures.addAll(constant.getSignatures());
+		}
+		return signatures;
+	}
+
+	/** Adds a constant made of single bytes. */
+	public void addConstant(String name, String hexBytes) {
+		addConstant(name, hexBytes, 1);
+	}
+
+	/**
+	 * @param hexBytes    the constant as a little-endian machine stores it
+	 * @param elementSize the size in bytes of each of its elements
+	 * @throws IllegalArgumentException if the constant is malformed, see
+	 *                                  {@link CryptConstant}
+	 */
+	public void addConstant(String name, String hexBytes, int elementSize) {
+		this.constants.add(new CryptConstant(name, hexBytes, elementSize));
+		Msg.debug(this, String.format("Added constant: %s", name));
 	}
 }

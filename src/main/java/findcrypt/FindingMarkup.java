@@ -10,8 +10,13 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.data.ArrayDataType;
 import ghidra.program.model.data.ByteDataType;
+import ghidra.program.model.data.DWordDataType;
+import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.DataUtilities.ClearDataMode;
+import ghidra.program.model.data.QWordDataType;
+import ghidra.program.model.data.WordDataType;
+import ghidra.program.model.lang.Endian;
 import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
@@ -45,7 +50,7 @@ final class FindingMarkup {
 	 *                        transaction open
 	 * @param log             where problems are reported
 	 * @param createBookmarks whether to bookmark each finding
-	 * @param applyDataTypes  whether to define each finding as a byte array
+	 * @param applyDataTypes  whether to define each finding as an array
 	 */
 	FindingMarkup(Program program, MessageLog log, boolean createBookmarks,
 			boolean applyDataTypes) {
@@ -76,17 +81,17 @@ final class FindingMarkup {
 			if (instruction == null) {
 				applyLabel(address, signature);
 				if (applyDataTypes) {
-					applyByteArray(address, finding.length());
+					applyArray(finding);
 				}
 				bookmarks.computeIfAbsent(address, k -> new ArrayList<>())
-						.add(String.format("%s (%d bytes)", signature.getName(), finding.length()));
+						.add(describe(finding, false));
 			} else {
 				// The constant is part of an instruction, typically an immediate operand.
 				// A label or data in the middle of an instruction would only damage the
 				// listing, so point at the instruction instead.
 				Address where = instruction.contains(address) ? instruction.getMinAddress() : address;
 				bookmarks.computeIfAbsent(where, k -> new ArrayList<>())
-						.add(String.format("%s (%d bytes, overlaps code)", signature.getName(), finding.length()));
+						.add(describe(finding, true));
 			}
 		}
 
@@ -99,6 +104,24 @@ final class FindingMarkup {
 			program.getBookmarkManager().setBookmark(bookmark.getKey(), BookmarkType.ANALYSIS,
 					BOOKMARK_CATEGORY, String.join(", ", bookmark.getValue()));
 		}
+	}
+
+	/**
+	 * @return the text of the bookmark for a finding, for example "SHA256_K (256
+	 *         bytes, big-endian)"
+	 */
+	private static String describe(Finding finding, boolean overlapsCode) {
+		List<String> details = new ArrayList<>();
+		details.add(finding.length() + " bytes");
+		// Worth saying because both byte orders are searched in every program
+		Endian byteOrder = finding.signature().getByteOrder();
+		if (byteOrder != null) {
+			details.add(byteOrder + "-endian");
+		}
+		if (overlapsCode) {
+			details.add("overlaps code");
+		}
+		return finding.signature().getName() + " (" + String.join(", ", details) + ")";
 	}
 
 	/** @return an instruction that shares bytes with the finding, or null if there is none */
@@ -123,11 +146,14 @@ final class FindingMarkup {
 	}
 
 	/**
-	 * Types the bytes of a finding as a byte array, unless something with a real
-	 * type is already defined there.
+	 * Types the bytes of a finding as an array of its elements, unless something
+	 * with a real type is already defined there.
 	 */
-	private void applyByteArray(Address address, int length) {
-		ArrayDataType dt = new ArrayDataType(ByteDataType.dataType, length, 1);
+	private void applyArray(Finding finding) {
+		Address address = finding.address();
+		DataType element = elementTypeOf(finding.signature());
+		ArrayDataType dt = new ArrayDataType(element, finding.length() / element.getLength(),
+				element.getLength());
 		try {
 			// Undefined data left behind by other analysis (undefined1, undefined4...)
 			// carries no information and is replaced. Anything else is kept.
@@ -138,6 +164,28 @@ final class FindingMarkup {
 			// and the label and bookmark still mark the spot.
 			Msg.debug(this, String.format("Left existing code or data at %s as it is", address));
 		}
+	}
+
+	/**
+	 * Picks the type to show the elements of a constant as.
+	 * <p>
+	 * Words are shown as words only when they are stored in the byte order the
+	 * program reads data in. In the other order Ghidra would display every value
+	 * byte-swapped, and plain bytes are the more honest view.
+	 */
+	private DataType elementTypeOf(CryptSignature signature) {
+		Endian byteOrder = signature.getByteOrder();
+		boolean readableAsWords = byteOrder == null ||
+				byteOrder.isBigEndian() == program.getMemory().isBigEndian();
+		if (!readableAsWords) {
+			return ByteDataType.dataType;
+		}
+		return switch (signature.getConstant().getElementSize()) {
+			case 2 -> WordDataType.dataType;
+			case 4 -> DWordDataType.dataType;
+			case 8 -> QWordDataType.dataType;
+			default -> ByteDataType.dataType;
+		};
 	}
 
 }

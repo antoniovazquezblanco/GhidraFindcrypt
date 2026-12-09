@@ -11,6 +11,9 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.HexFormat;
+import java.util.ArrayList;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,21 +23,6 @@ class CryptDatabaseTest {
 		CryptDatabase database = new CryptDatabase();
 		database.parse(new StringReader(json));
 		return database;
-	}
-
-	private static CryptDatabase parse(String json, boolean bigEndian) throws IOException {
-		CryptDatabase database = new CryptDatabase(bigEndian);
-		database.parse(new StringReader(json));
-		return database;
-	}
-
-	private static byte[] bytesOf(CryptDatabase database, String name) {
-		return database.getSignatures()
-				.stream()
-				.filter(signature -> signature.getName().equals(name))
-				.findFirst()
-				.orElseThrow()
-				.getBytes();
 	}
 
 	/** One constant per word size, all with the same bytes as stored little-endian. */
@@ -69,28 +57,31 @@ class CryptDatabaseTest {
 	}
 
 	@Test
-	void keepsEveryConstantAsStoredForLittleEndianPrograms() throws IOException {
-		CryptDatabase database = parse(WORDS, false);
+	void keepsTheWordLengthOfEachConstant() throws IOException {
+		CryptDatabase database = parse(WORDS);
 
-		byte[] asStored = { 1, 2, 3, 4, 5, 6, 7, 8 };
-		assertArrayEquals(asStored, bytesOf(database, "BYTES"));
-		assertArrayEquals(asStored, bytesOf(database, "WORDS32"));
-		assertArrayEquals(asStored, bytesOf(database, "WORDS64"));
+		List<String> constants = new ArrayList<>();
+		for (CryptConstant constant : database.getConstants()) {
+			constants.add(constant.getName() + ":" + constant.getElementSize());
+		}
+		assertEquals(List.of("BYTES:1", "WORDS32:4", "WORDS64:8"), constants);
 	}
 
 	@Test
-	void swapsEachWordForBigEndianPrograms() throws IOException {
-		CryptDatabase database = parse(WORDS, true);
+	void givesWordConstantsASignatureForEachByteOrder() throws IOException {
+		CryptDatabase database = parse(WORDS);
 
-		assertArrayEquals(new byte[] { 4, 3, 2, 1, 8, 7, 6, 5 }, bytesOf(database, "WORDS32"));
-		assertArrayEquals(new byte[] { 8, 7, 6, 5, 4, 3, 2, 1 }, bytesOf(database, "WORDS64"));
-	}
-
-	@Test
-	void leavesByteConstantsAloneForBigEndianPrograms() throws IOException {
-		CryptDatabase database = parse(WORDS, true);
-
-		assertArrayEquals(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, bytesOf(database, "BYTES"));
+		List<String> signatures = new ArrayList<>();
+		for (CryptSignature signature : database.getSignatures()) {
+			signatures.add(signature.getName() + ":" + signature.getByteOrder() + ":" +
+				HexFormat.of().formatHex(signature.getBytes()));
+		}
+		assertEquals(List.of(
+			"BYTES:null:0102030405060708",
+			"WORDS32:little:0102030405060708",
+			"WORDS32:big:0403020108070605",
+			"WORDS64:little:0102030405060708",
+			"WORDS64:big:0807060504030201"), signatures);
 	}
 
 	@Test
@@ -116,6 +107,24 @@ class CryptDatabaseTest {
 			""");
 		assertTrue(message.contains("'SHORT'"), message);
 		assertTrue(message.contains("too short"), message);
+	}
+
+	@Test
+	void rejectsWordLengthThatIsNotSupported() {
+		String message = messageFor("""
+			[{"name": "ODDWORDS", "wordLength": 3, "hexBytes": "010203040506"}]
+			""");
+		assertTrue(message.contains("'ODDWORDS'"), message);
+		assertTrue(message.contains("element size"), message);
+	}
+
+	@Test
+	void rejectsConstantThatIsNotAWholeNumberOfWords() {
+		String message = messageFor("""
+			[{"name": "RAGGED", "wordLength": 4, "hexBytes": "010203040506"}]
+			""");
+		assertTrue(message.contains("'RAGGED'"), message);
+		assertTrue(message.contains("whole number"), message);
 	}
 
 	@Test

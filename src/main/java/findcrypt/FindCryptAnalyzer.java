@@ -45,8 +45,8 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 
 	static final String OPTION_DATA_TYPES = "Apply Data Types";
 	private static final String OPTION_DATA_TYPES_DESCRIPTION =
-		"Define every constant found as a byte array, unless an instruction or typed data " +
-			"is already there.";
+		"Define every constant found as an array of bytes or of words, unless an " +
+			"instruction or typed data is already there.";
 
 	static final String OPTION_MINIMUM_LENGTH = "Minimum Constant Length";
 	private static final String OPTION_MINIMUM_LENGTH_DESCRIPTION =
@@ -118,7 +118,7 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 		// If the database hasn't yet been opened, we'll open it
 		if (this.database == null) {
 			try {
-				this.database = new CryptDatabase(program.getLanguage().isBigEndian());
+				this.database = new CryptDatabase();
 				ResourceFile resourceFile = Application.getModuleDataFile("database.json");
 				Msg.info(this, "Loading FindCrypt signature database from file");
 

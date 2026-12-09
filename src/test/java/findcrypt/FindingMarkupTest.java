@@ -16,6 +16,7 @@ import ghidra.program.database.ProgramBuilder;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.DWordDataType;
 import ghidra.program.model.data.Undefined4DataType;
+import ghidra.program.model.lang.Endian;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Data;
@@ -34,6 +35,8 @@ class FindingMarkupTest {
 	private static final CryptSignature TWIN = new CryptSignature("TWIN", TABLE_HEX);
 	/** The TEA delta 0x9e3779b9 as stored by a little-endian machine. */
 	private static final CryptSignature DELTA = new CryptSignature("DELTA", "B979379E");
+	/** Two 32-bit words, which look different in each byte order. */
+	private static final CryptConstant WORDS = new CryptConstant("WORDS", "0102030405060708", 4);
 
 	private ProgramBuilder builder;
 	private Program program;
@@ -45,8 +48,15 @@ class FindingMarkupTest {
 	}
 
 	@BeforeEach
-	void createProgram() throws Exception {
-		builder = new ProgramBuilder("test", ProgramBuilder._X86);
+	void createLittleEndianProgram() throws Exception {
+		createProgram(ProgramBuilder._X86);
+	}
+
+	private void createProgram(String language) throws Exception {
+		if (builder != null) {
+			builder.dispose();
+		}
+		builder = new ProgramBuilder("test", language);
 		builder.createMemory("ram", "0x1000", 0x1000);
 		program = builder.getProgram();
 		log = new MessageLog();
@@ -89,6 +99,53 @@ class FindingMarkupTest {
 		markUp(finding(0x1234, TABLE));
 
 		assertEquals("byte[16]", dataTypeAt(0x1234));
+	}
+
+	@Test
+	void typesWordsStoredInTheByteOrderOfTheProgramAsWords() throws Exception {
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.LITTLE)));
+
+		assertEquals("dword[2]", dataTypeAt(0x1100));
+	}
+
+	@Test
+	void typesWordsOfEverySizeAsWords() throws Exception {
+		String hex = "0102030405060708";
+		markUp(
+			new Finding(builder.addr(0x1100), new CryptConstant("W16", hex, 2).getSignature(Endian.LITTLE)),
+			new Finding(builder.addr(0x1200), new CryptConstant("W32", hex, 4).getSignature(Endian.LITTLE)),
+			new Finding(builder.addr(0x1300), new CryptConstant("W64", hex, 8).getSignature(Endian.LITTLE)));
+
+		assertEquals("word[4]", dataTypeAt(0x1100));
+		assertEquals("dword[2]", dataTypeAt(0x1200));
+		assertEquals("qword[1]", dataTypeAt(0x1300));
+	}
+
+	@Test
+	void keepsWordsStoredInTheOtherByteOrderAsBytes() throws Exception {
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.BIG)));
+
+		assertEquals("byte[8]", dataTypeAt(0x1100));
+	}
+
+	@Test
+	void typesBigEndianWordsAsWordsInABigEndianProgram() throws Exception {
+		createProgram(ProgramBuilder._PPC_32);
+
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.BIG)),
+			new Finding(builder.addr(0x1200), WORDS.getSignature(Endian.LITTLE)));
+
+		assertEquals("dword[2]", dataTypeAt(0x1100));
+		assertEquals("byte[8]", dataTypeAt(0x1200));
+	}
+
+	@Test
+	void typesWordsThatReadTheSameBothWaysAsWords() throws Exception {
+		CryptConstant symmetric = new CryptConstant("SYMMETRIC", "636363637C7C7C7C", 4);
+
+		markUp(new Finding(builder.addr(0x1100), symmetric.getSignatures().get(0)));
+
+		assertEquals("dword[2]", dataTypeAt(0x1100));
 	}
 
 	@Test
@@ -149,6 +206,27 @@ class FindingMarkupTest {
 		markUp(finding(0x1234, TABLE));
 
 		assertEquals("TABLE (16 bytes)", bookmarkAt(0x1234));
+	}
+
+	@Test
+	void bookmarkNamesTheByteOrderAWordConstantWasFoundIn() throws Exception {
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.LITTLE)),
+			new Finding(builder.addr(0x1200), WORDS.getSignature(Endian.BIG)));
+
+		assertEquals("WORDS (8 bytes, little-endian)", bookmarkAt(0x1100));
+		assertEquals("WORDS (8 bytes, big-endian)", bookmarkAt(0x1200));
+	}
+
+	@Test
+	void bookmarkNamesTheByteOrderOfAWordConstantInsideAnInstruction() throws Exception {
+		// 00001100  mov eax, 0x9e3779b9
+		builder.setBytes("0x1100", "b8 b9 79 37 9e c3");
+		builder.disassemble("0x1100", 6);
+		CryptConstant delta = new CryptConstant("DELTA", "B979379E", 4);
+
+		markUp(new Finding(builder.addr(0x1101), delta.getSignature(Endian.LITTLE)));
+
+		assertEquals("DELTA (4 bytes, little-endian, overlaps code)", bookmarkAt(0x1100));
 	}
 
 	@Test
