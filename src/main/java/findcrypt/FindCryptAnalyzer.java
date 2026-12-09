@@ -72,9 +72,12 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 				ResourceFile resourceFile = Application.getModuleDataFile("database.json");
 				Msg.info(this, "Loading FindCrypt signature database from file");
 
-				Reader reader = Files.newBufferedReader(resourceFile.getFile(true).toPath());
-				this.database.parse(reader);
+				try (Reader reader = Files.newBufferedReader(resourceFile.getFile(true).toPath())) {
+					this.database.parse(reader);
+				}
 			} catch (IOException e) {
+				// Do not keep a partially loaded database around for the next call
+				this.database = null;
 				log.appendException(e);
 				return false;
 			}
