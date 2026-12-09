@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import ghidra.app.services.AnalysisPriority;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.framework.options.Options;
 import ghidra.program.database.ProgramBuilder;
@@ -149,6 +150,12 @@ class FindCryptAnalyzerTest {
 
 		assertNotNull(labelAt(0x1234, "CRYPT_TABLE"));
 		assertTrue(log.toString().contains("NOT A VALID NAME"), log.toString());
+	}
+
+	@Test
+	void runsLateAndCanBeRunOnDemand() {
+		assertEquals(AnalysisPriority.LOW_PRIORITY.priority(), analyzer.getPriority().priority());
+		assertTrue(analyzer.supportsOneTimeAnalysis());
 	}
 
 	@Test

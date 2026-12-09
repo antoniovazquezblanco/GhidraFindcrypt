@@ -22,6 +22,7 @@ import java.util.List;
 
 import generic.jar.ResourceFile;
 import ghidra.app.services.AbstractAnalyzer;
+import ghidra.app.services.AnalysisPriority;
 import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.framework.Application;
@@ -61,6 +62,15 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 	public FindCryptAnalyzer() {
 		super("Find Crypt", "Find common cryptographic constants", AnalyzerType.BYTE_ANALYZER);
 		this.database = null;
+
+		// Run after the rest of analysis has settled. Constants are also found inside
+		// code, and until that code has been disassembled there is no telling it apart
+		// from data: defining a byte array there would stop it from ever being
+		// disassembled. This is the priority analyzers get when they set none.
+		setPriority(AnalysisPriority.LOW_PRIORITY);
+
+		// Offer the analyzer under Analysis > One Shot, to search a selection on demand
+		setSupportsOneTimeAnalysis();
 	}
 
 	/**
