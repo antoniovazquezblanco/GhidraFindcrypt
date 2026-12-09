@@ -17,6 +17,15 @@ import ghidra.util.Msg;
  * @author torgo
  */
 public class CryptDatabase {
+
+	/** One entry of the JSON file, exactly as written there. */
+	private static final class Entry {
+		String name;
+		String hexBytes;
+		/** Absent from the file, and then 0, for constants made of single bytes. */
+		int wordLength;
+	}
+
 	private final ArrayList<CryptSignature> signatures;
 	private final boolean bigEndian;
 
@@ -41,31 +50,30 @@ public class CryptDatabase {
 	 */
 	public void parse(Reader reader) throws IOException {
 		Gson gson = new Gson();
-		final ArrayList<CryptSignature> loadedSignatures;
+		final ArrayList<Entry> entries;
 		try {
-			loadedSignatures = gson.fromJson(reader, new TypeToken<ArrayList<CryptSignature>>() {
+			entries = gson.fromJson(reader, new TypeToken<ArrayList<Entry>>() {
 			}.getType());
 		} catch (JsonParseException e) {
 			throw new IOException("The signature database is not valid JSON: " + e.getMessage(), e);
 		}
-		if (loadedSignatures == null) {
+		if (entries == null) {
 			throw new IOException("The signature database is empty");
 		}
 
 		int position = 0;
-		for (CryptSignature signature : loadedSignatures) {
+		for (Entry entry : entries) {
 			position++;
-			if (signature == null || signature.getName() == null || signature.getName().isBlank()) {
+			if (entry == null || entry.name == null || entry.name.isBlank()) {
 				throw new IOException("Signature number " + position + " has no name");
 			}
-			String name = signature.getName();
-			if (signature.getHexBytes() == null) {
-				throw new IOException("Signature '" + name + "' has no hexBytes");
+			if (entry.hexBytes == null) {
+				throw new IOException("Signature '" + entry.name + "' has no hexBytes");
 			}
 			try {
-				addSignature(name, signature.getHexBytes(), signature.getWordLength());
+				addSignature(entry.name, entry.hexBytes, entry.wordLength);
 			} catch (IllegalArgumentException e) {
-				throw new IOException("Signature '" + name + "': " + e.getMessage(), e);
+				throw new IOException("Signature '" + entry.name + "': " + e.getMessage(), e);
 			}
 		}
 	}

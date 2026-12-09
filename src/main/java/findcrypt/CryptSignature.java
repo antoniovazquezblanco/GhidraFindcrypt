@@ -12,8 +12,7 @@ public class CryptSignature {
 	public static final int MIN_LENGTH = 4;
 
 	private final String name;
-	private transient final byte[] data;
-	private final String hexBytes;
+	private final byte[] data;
 	// Size in bytes of the words the constant is made of (1 = plain bytes / unknown)
 	private final int wordLength;
 
@@ -33,9 +32,8 @@ public class CryptSignature {
 	 */
 	public CryptSignature(String name, String hexBytes, int wordLength, boolean bigEndian) {
 		this.name = name;
-		this.hexBytes = hexBytes;
 		this.wordLength = wordLength > 1 ? wordLength : 1;
-		byte[] bytes = hexStringToByteArray(this.hexBytes);
+		byte[] bytes = hexStringToByteArray(hexBytes);
 		if (bytes.length < MIN_LENGTH) {
 			throw new IllegalArgumentException(bytes.length +
 				" bytes is too short, the minimum is " + MIN_LENGTH);
@@ -54,13 +52,8 @@ public class CryptSignature {
 		return this.name;
 	}
 
-	public String getHexBytes() {
-		return this.hexBytes;
-	}
-
 	public int getWordLength() {
-		// Signatures loaded from JSON without a wordLength key have 0 here
-		return this.wordLength > 1 ? this.wordLength : 1;
+		return this.wordLength;
 	}
 
 	/**
