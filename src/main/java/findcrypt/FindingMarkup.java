@@ -37,14 +37,22 @@ final class FindingMarkup {
 
 	private final Program program;
 	private final MessageLog log;
+	private final boolean createBookmarks;
+	private final boolean applyDataTypes;
 
 	/**
-	 * @param program the program to mark up; the caller must have a transaction open
-	 * @param log     where problems are reported
+	 * @param program         the program to mark up; the caller must have a
+	 *                        transaction open
+	 * @param log             where problems are reported
+	 * @param createBookmarks whether to bookmark each finding
+	 * @param applyDataTypes  whether to define each finding as a byte array
 	 */
-	FindingMarkup(Program program, MessageLog log) {
+	FindingMarkup(Program program, MessageLog log, boolean createBookmarks,
+			boolean applyDataTypes) {
 		this.program = program;
 		this.log = log;
+		this.createBookmarks = createBookmarks;
+		this.applyDataTypes = applyDataTypes;
 	}
 
 	/**
@@ -67,7 +75,9 @@ final class FindingMarkup {
 			Instruction instruction = instructionOverlapping(finding);
 			if (instruction == null) {
 				applyLabel(address, signature);
-				applyByteArray(address, finding.length());
+				if (applyDataTypes) {
+					applyByteArray(address, finding.length());
+				}
 				bookmarks.computeIfAbsent(address, k -> new ArrayList<>())
 						.add(String.format("%s (%d bytes)", signature.getName(), finding.length()));
 			} else {
@@ -78,6 +88,10 @@ final class FindingMarkup {
 				bookmarks.computeIfAbsent(where, k -> new ArrayList<>())
 						.add(String.format("%s (%d bytes, overlaps code)", signature.getName(), finding.length()));
 			}
+		}
+
+		if (!createBookmarks) {
+			return;
 		}
 
 		// Add the bookmarks, so that every finding is listed in the Bookmarks window

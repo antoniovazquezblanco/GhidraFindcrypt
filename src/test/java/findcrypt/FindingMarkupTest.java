@@ -62,7 +62,7 @@ class FindingMarkupTest {
 	}
 
 	private void markUp(Finding... findings) throws Exception {
-		FindingMarkup markup = new FindingMarkup(program, log);
+		FindingMarkup markup = new FindingMarkup(program, log, true, true);
 		GhidraTestSupport.inTransaction(program,
 			() -> markup.apply(List.of(findings), TaskMonitor.DUMMY));
 	}

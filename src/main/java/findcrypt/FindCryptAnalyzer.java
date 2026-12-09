@@ -25,6 +25,7 @@ import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalyzerType;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.framework.Application;
+import ghidra.framework.options.Options;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.listing.Program;
 import ghidra.util.Msg;
@@ -35,8 +36,27 @@ import ghidra.util.task.TaskMonitor;
  * This analyzer searches through program bytes to locate cryptographic constants and labels them.
  */
 public class FindCryptAnalyzer extends AbstractAnalyzer {
-	
+
+	static final String OPTION_BOOKMARKS = "Create Analysis Bookmarks";
+	private static final String OPTION_BOOKMARKS_DESCRIPTION =
+		"Bookmark every constant found, so that they are all listed in the Bookmarks window. " +
+			"A constant found inside an instruction is only ever marked by its bookmark.";
+
+	static final String OPTION_DATA_TYPES = "Apply Data Types";
+	private static final String OPTION_DATA_TYPES_DESCRIPTION =
+		"Define every constant found as a byte array, unless an instruction or typed data " +
+			"is already there.";
+
+	static final String OPTION_MINIMUM_LENGTH = "Minimum Constant Length";
+	private static final String OPTION_MINIMUM_LENGTH_DESCRIPTION =
+		"Ignore constants shorter than this many bytes. Short constants are the ones most " +
+			"likely to match something unrelated.";
+
 	private CryptDatabase database;
+
+	private boolean createBookmarks = true;
+	private boolean applyDataTypes = true;
+	private int minimumLength = CryptSignature.MIN_LENGTH;
 
 	public FindCryptAnalyzer() {
 		super("Find Crypt", "Find common cryptographic constants", AnalyzerType.BYTE_ANALYZER);
@@ -65,6 +85,23 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 	}
 
 	@Override
+	public void registerOptions(Options options, Program program) {
+		options.registerOption(OPTION_BOOKMARKS, createBookmarks, null,
+			OPTION_BOOKMARKS_DESCRIPTION);
+		options.registerOption(OPTION_DATA_TYPES, applyDataTypes, null,
+			OPTION_DATA_TYPES_DESCRIPTION);
+		options.registerOption(OPTION_MINIMUM_LENGTH, minimumLength, null,
+			OPTION_MINIMUM_LENGTH_DESCRIPTION);
+	}
+
+	@Override
+	public void optionsChanged(Options options, Program program) {
+		createBookmarks = options.getBoolean(OPTION_BOOKMARKS, createBookmarks);
+		applyDataTypes = options.getBoolean(OPTION_DATA_TYPES, applyDataTypes);
+		minimumLength = options.getInt(OPTION_MINIMUM_LENGTH, minimumLength);
+	}
+
+	@Override
 	public boolean added(Program program, AddressSetView set, TaskMonitor monitor, MessageLog log)
 			throws CancelledException {
 		
@@ -86,15 +123,20 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 			}
 		}
 
+		List<CryptSignature> signatures = database.getSignatures()
+				.stream()
+				.filter(signature -> signature.getBytes().length >= minimumLength)
+				.toList();
+
 		// Find every signature in the newly added address range, in one pass over memory
-		SignatureSearcher searcher = new SignatureSearcher(database.getSignatures());
+		SignatureSearcher searcher = new SignatureSearcher(signatures);
 		List<Finding> findings = searcher.search(program, set, monitor);
 
 		// ...keep the most specific finding where several cover the same bytes...
 		findings = FindingFilter.dropContained(findings);
 
 		// ...and record each one in the program
-		FindingMarkup markup = new FindingMarkup(program, log);
+		FindingMarkup markup = new FindingMarkup(program, log, createBookmarks, applyDataTypes);
 		markup.apply(findings, monitor);
 
 		return true;
