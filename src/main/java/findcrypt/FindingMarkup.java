@@ -12,6 +12,7 @@ import ghidra.program.model.data.ArrayDataType;
 import ghidra.program.model.data.ByteDataType;
 import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.DataUtilities.ClearDataMode;
+import ghidra.program.model.lang.Endian;
 import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
@@ -79,14 +80,14 @@ final class FindingMarkup {
 					applyByteArray(address, finding.length());
 				}
 				bookmarks.computeIfAbsent(address, k -> new ArrayList<>())
-						.add(String.format("%s (%d bytes)", signature.getName(), finding.length()));
+						.add(describe(finding, false));
 			} else {
 				// The constant is part of an instruction, typically an immediate operand.
 				// A label or data in the middle of an instruction would only damage the
 				// listing, so point at the instruction instead.
 				Address where = instruction.contains(address) ? instruction.getMinAddress() : address;
 				bookmarks.computeIfAbsent(where, k -> new ArrayList<>())
-						.add(String.format("%s (%d bytes, overlaps code)", signature.getName(), finding.length()));
+						.add(describe(finding, true));
 			}
 		}
 
@@ -99,6 +100,24 @@ final class FindingMarkup {
 			program.getBookmarkManager().setBookmark(bookmark.getKey(), BookmarkType.ANALYSIS,
 					BOOKMARK_CATEGORY, String.join(", ", bookmark.getValue()));
 		}
+	}
+
+	/**
+	 * @return the text of the bookmark for a finding, for example "SHA256_K (256
+	 *         bytes, big-endian)"
+	 */
+	private static String describe(Finding finding, boolean overlapsCode) {
+		List<String> details = new ArrayList<>();
+		details.add(finding.length() + " bytes");
+		// Worth saying because both byte orders are searched in every program
+		Endian byteOrder = finding.signature().getByteOrder();
+		if (byteOrder != null) {
+			details.add(byteOrder + "-endian");
+		}
+		if (overlapsCode) {
+			details.add("overlaps code");
+		}
+		return finding.signature().getName() + " (" + String.join(", ", details) + ")";
 	}
 
 	/** @return an instruction that shares bytes with the finding, or null if there is none */
