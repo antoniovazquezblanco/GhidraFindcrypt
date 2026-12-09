@@ -93,9 +93,7 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 
 		for (Finding finding : searcher.search(program, set, monitor)) {
 			monitor.checkCancelled();
-			if (!markup.apply(finding)) {
-				return false;
-			}
+			markup.apply(finding);
 		}
 
 		return true;

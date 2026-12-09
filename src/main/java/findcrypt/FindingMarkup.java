@@ -31,38 +31,36 @@ final class FindingMarkup {
 	}
 
 	/**
-	 * Marks up one finding.
-	 *
-	 * @return false if the finding could not be labelled
+	 * Marks up one finding. A problem with one finding is reported to the log and
+	 * does not stop the others from being marked up.
 	 */
-	boolean apply(Finding finding) {
+	void apply(Finding finding) {
 		CryptSignature signature = finding.signature();
 		Address found_addr = finding.address();
 
 		Msg.info(this, String.format("Labelled %s @ %s - %d bytes", signature.getName(),
 				found_addr.toString(), signature.getBytes().length));
+
+		// Add a symbol
 		try {
-			// Add a symbol
 			program.getSymbolTable().createLabel(found_addr, LABEL_PREFIX + signature.getName(), SourceType.ANALYSIS);
-
-			// Add a comment
-			program.getListing().setComment(found_addr, 0, String.format("Crypt constant %s - %d bytes",
-					signature.getName(), signature.getBytes().length));
-
-			// Try to create an array
-			ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
-			try {
-				program.getListing().createData(found_addr, dt);
-			} catch (CodeUnitInsertionException e) {
-				// We failed to attach the datatype, this is probably due to existing data
-				// If that's the case, we probably don't want to overwrite it...
-				Msg.warn(this, "Could not apply datatype for crypt constant", e);
-			}
-
 		} catch (InvalidInputException e) {
-			log.appendException(e);
-			return false;
+			log.appendMsg(String.format("Could not label %s at %s: %s", signature.getName(),
+					found_addr, e.getMessage()));
 		}
-		return true;
+
+		// Add a comment
+		program.getListing().setComment(found_addr, 0, String.format("Crypt constant %s - %d bytes",
+				signature.getName(), signature.getBytes().length));
+
+		// Try to create an array
+		ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
+		try {
+			program.getListing().createData(found_addr, dt);
+		} catch (CodeUnitInsertionException e) {
+			// We failed to attach the datatype, this is probably due to existing data
+			// If that's the case, we probably don't want to overwrite it...
+			Msg.warn(this, "Could not apply datatype for crypt constant", e);
+		}
 	}
 }

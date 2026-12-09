@@ -95,6 +95,18 @@ class FindCryptAnalyzerTest {
 	}
 
 	@Test
+	void keepsGoingWhenOneFindingCannotBeLabelled() throws Exception {
+		database.addSignature("NOT A VALID NAME", "0BADF00D");
+		builder.setBytes("0x1100", "0BADF00D");
+		builder.setBytes("0x1234", TABLE_HEX);
+
+		assertTrue(analyze(program.getMemory()));
+
+		assertNotNull(labelAt(0x1234, "CRYPT_TABLE"));
+		assertTrue(log.toString().contains("NOT A VALID NAME"), log.toString());
+	}
+
+	@Test
 	void analyzingTwiceChangesNothing() throws Exception {
 		builder.setBytes("0x1234", TABLE_HEX);
 
