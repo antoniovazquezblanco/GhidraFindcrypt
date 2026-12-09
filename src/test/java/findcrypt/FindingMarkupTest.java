@@ -32,6 +32,8 @@ class FindingMarkupTest {
 	private static final CryptSignature TABLE = new CryptSignature("TABLE", TABLE_HEX);
 	/** Same bytes as TABLE under another name, as SHA256_K and SHACAL2_K are. */
 	private static final CryptSignature TWIN = new CryptSignature("TWIN", TABLE_HEX);
+	/** The TEA delta 0x9e3779b9 as stored by a little-endian machine. */
+	private static final CryptSignature DELTA = new CryptSignature("DELTA", "B979379E");
 
 	private ProgramBuilder builder;
 	private Program program;
@@ -110,6 +112,36 @@ class FindingMarkupTest {
 		assertNotNull(labelAt(0x1234, "CRYPT_TABLE"));
 		assertEquals("TABLE (16 bytes)", bookmarkAt(0x1234));
 		assertEquals("", log.toString());
+	}
+
+	@Test
+	void pointsAtTheInstructionWhenTheConstantIsAnOperand() throws Exception {
+		// 00001100  mov eax, 0x9e3779b9
+		// 00001105  ret
+		builder.setBytes("0x1100", "b8 b9 79 37 9e c3");
+		builder.disassemble("0x1100", 6);
+		assertNotNull(program.getListing().getInstructionAt(builder.addr(0x1100)));
+
+		markUp(finding(0x1101, DELTA));
+
+		assertEquals("DELTA (4 bytes, overlaps code)", bookmarkAt(0x1100));
+		assertNull(bookmarkAt(0x1101));
+		assertEquals(0, program.getSymbolTable().getSymbols(builder.addr(0x1101)).length);
+		assertNotNull(program.getListing().getInstructionAt(builder.addr(0x1100)),
+			"the instruction must survive");
+	}
+
+	@Test
+	void doesNotLabelAConstantThatRunsIntoCode() throws Exception {
+		// Data that happens to end where an instruction starts
+		builder.setBytes("0x1200", "c3");
+		builder.disassemble("0x1200", 1);
+
+		markUp(finding(0x11f1, TABLE));
+
+		assertEquals("TABLE (16 bytes, overlaps code)", bookmarkAt(0x11f1));
+		assertNull(labelAt(0x11f1, "CRYPT_TABLE"));
+		assertNull(dataTypeAt(0x11f1));
 	}
 
 	@Test

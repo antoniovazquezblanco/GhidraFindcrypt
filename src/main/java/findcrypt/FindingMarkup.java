@@ -4,15 +4,18 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import ghidra.app.util.importer.MessageLog;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.data.ArrayDataType;
 import ghidra.program.model.data.ByteDataType;
 import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.DataUtilities.ClearDataMode;
 import ghidra.program.model.listing.BookmarkType;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.InstructionIterator;
+import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.util.CodeUnitInsertionException;
@@ -49,40 +52,60 @@ final class FindingMarkup {
 	 * does not stop the others from being marked up.
 	 */
 	void apply(List<Finding> findings, TaskMonitor monitor) throws CancelledException {
-		// Ghidra keeps one bookmark per address and category, so findings that share
-		// an address have to be described together.
-		Map<Address, List<Finding>> byAddress = new LinkedHashMap<>();
-		for (Finding finding : findings) {
-			byAddress.computeIfAbsent(finding.address(), k -> new ArrayList<>()).add(finding);
-		}
+		// Ghidra keeps one bookmark per address and category, so findings that end up
+		// bookmarked at the same address have to be described together.
+		Map<Address, List<String>> bookmarks = new LinkedHashMap<>();
 
-		for (Map.Entry<Address, List<Finding>> entry : byAddress.entrySet()) {
+		for (Finding finding : findings) {
 			monitor.checkCancelled();
-			applyAt(entry.getKey(), entry.getValue());
-		}
-	}
 
-	private void applyAt(Address address, List<Finding> findings) {
-		for (Finding finding : findings) {
 			CryptSignature signature = finding.signature();
-
+			Address address = finding.address();
 			Msg.info(this, String.format("Found %s @ %s - %d bytes", signature.getName(),
 					address.toString(), finding.length()));
 
-			// Add a symbol
-			try {
-				program.getSymbolTable().createLabel(address, LABEL_PREFIX + signature.getName(), SourceType.ANALYSIS);
-			} catch (InvalidInputException e) {
-				log.appendMsg(String.format("Could not label %s at %s: %s", signature.getName(),
-						address, e.getMessage()));
+			Instruction instruction = instructionOverlapping(finding);
+			if (instruction == null) {
+				applyLabel(address, signature);
+				applyByteArray(address, finding.length());
+				bookmarks.computeIfAbsent(address, k -> new ArrayList<>())
+						.add(String.format("%s (%d bytes)", signature.getName(), finding.length()));
+			} else {
+				// The constant is part of an instruction, typically an immediate operand.
+				// A label or data in the middle of an instruction would only damage the
+				// listing, so point at the instruction instead.
+				Address where = instruction.contains(address) ? instruction.getMinAddress() : address;
+				bookmarks.computeIfAbsent(where, k -> new ArrayList<>())
+						.add(String.format("%s (%d bytes, overlaps code)", signature.getName(), finding.length()));
 			}
-
-			applyByteArray(address, finding.length());
 		}
 
-		// Add a bookmark, so that every finding is listed in the Bookmarks window
-		program.getBookmarkManager().setBookmark(address, BookmarkType.ANALYSIS, BOOKMARK_CATEGORY,
-				describe(findings));
+		// Add the bookmarks, so that every finding is listed in the Bookmarks window
+		for (Map.Entry<Address, List<String>> bookmark : bookmarks.entrySet()) {
+			program.getBookmarkManager().setBookmark(bookmark.getKey(), BookmarkType.ANALYSIS,
+					BOOKMARK_CATEGORY, String.join(", ", bookmark.getValue()));
+		}
+	}
+
+	/** @return an instruction that shares bytes with the finding, or null if there is none */
+	private Instruction instructionOverlapping(Finding finding) {
+		Listing listing = program.getListing();
+		Instruction containing = listing.getInstructionContaining(finding.address());
+		if (containing != null) {
+			return containing;
+		}
+		InstructionIterator later = listing.getInstructions(
+				new AddressSet(finding.address(), finding.lastAddress()), true);
+		return later.hasNext() ? later.next() : null;
+	}
+
+	private void applyLabel(Address address, CryptSignature signature) {
+		try {
+			program.getSymbolTable().createLabel(address, LABEL_PREFIX + signature.getName(), SourceType.ANALYSIS);
+		} catch (InvalidInputException e) {
+			log.appendMsg(String.format("Could not label %s at %s: %s", signature.getName(),
+					address, e.getMessage()));
+		}
 	}
 
 	/**
@@ -103,10 +126,4 @@ final class FindingMarkup {
 		}
 	}
 
-	/** @return for example "SHA256_K (256 bytes), SHACAL2_K (256 bytes)" */
-	private static String describe(List<Finding> findings) {
-		return findings.stream()
-				.map(f -> String.format("%s (%d bytes)", f.signature().getName(), f.length()))
-				.collect(Collectors.joining(", "));
-	}
 }
