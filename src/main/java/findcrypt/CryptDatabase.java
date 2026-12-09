@@ -10,7 +10,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 
-import ghidra.program.model.lang.Endian;
 import ghidra.util.Msg;
 
 /**
@@ -29,20 +28,9 @@ public class CryptDatabase {
 	}
 
 	private final List<CryptConstant> constants;
-	private final boolean bigEndian;
 
 	public CryptDatabase() {
-		this(false);
-	}
-
-	/**
-	 * @param bigEndian true if the target program is big-endian; the signatures
-	 *                  are then those of constants as a big-endian machine
-	 *                  stores them
-	 */
-	public CryptDatabase(boolean bigEndian) {
 		this.constants = new ArrayList<>();
-		this.bigEndian = bigEndian;
 	}
 
 	/**
@@ -86,12 +74,14 @@ public class CryptDatabase {
 		return Collections.unmodifiableList(this.constants);
 	}
 
-	/** @return the byte sequences to search for, one for each constant */
+	/**
+	 * @return the byte sequences to search for: every constant in every byte
+	 *         order it can be stored in
+	 */
 	public List<CryptSignature> getSignatures() {
-		Endian byteOrder = this.bigEndian ? Endian.BIG : Endian.LITTLE;
 		List<CryptSignature> signatures = new ArrayList<>();
 		for (CryptConstant constant : this.constants) {
-			signatures.add(constant.getSignature(byteOrder));
+			signatures.addAll(constant.getSignatures());
 		}
 		return signatures;
 	}

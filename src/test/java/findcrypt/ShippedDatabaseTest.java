@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -15,38 +18,31 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import ghidra.program.database.ProgramBuilder;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.lang.Endian;
 import ghidra.program.model.listing.Program;
 import ghidra.util.task.TaskMonitor;
 
 /**
- * Searches for the signatures that are actually shipped, in little-endian and
+ * Searches for the constants that are actually shipped, in little-endian and
  * big-endian programs.
  */
 class ShippedDatabaseTest {
 
 	private static final long BASE = 0x100000;
-	private static final int BLOCK_SIZE = 0x40000;
+	private static final int BLOCK_SIZE = 0x80000;
 
-	/** The database as the analyzer loads it for a little-endian program. */
 	private static CryptDatabase database;
-	/** The database as the analyzer loads it for a big-endian program. */
-	private static CryptDatabase bigEndianDatabase;
 
 	private ProgramBuilder builder;
 
 	@BeforeAll
 	static void loadDatabase() throws Exception {
 		GhidraTestSupport.initializeGhidra();
-		database = load(false);
-		bigEndianDatabase = load(true);
-	}
-
-	private static CryptDatabase load(boolean bigEndian) throws Exception {
-		CryptDatabase loaded = new CryptDatabase(bigEndian);
+		database = new CryptDatabase();
 		try (Reader reader = Files.newBufferedReader(Path.of("data", "database.json"))) {
-			loaded.parse(reader);
+			database.parse(reader);
 		}
-		return loaded;
 	}
 
 	@AfterEach
@@ -62,37 +58,52 @@ class ShippedDatabaseTest {
 		return builder.getProgram();
 	}
 
-	private static CryptSignature signature(String name) {
-		return database.getSignatures()
+	private static CryptConstant constant(String name) {
+		return database.getConstants()
 				.stream()
-				.filter(s -> s.getName().equals(name))
+				.filter(c -> c.getName().equals(name))
 				.findFirst()
-				.orElseThrow(() -> new AssertionError("no shipped signature named " + name));
+				.orElseThrow(() -> new AssertionError("no shipped constant named " + name));
+	}
+
+	/** @return the constant as a little-endian compiler lays it out */
+	private static byte[] littleEndian(String name) {
+		return constant(name).getSignature(Endian.LITTLE).getBytes();
 	}
 
 	/**
-	 * Searches with the database the analyzer would load for the program.
-	 *
-	 * @return every finding in the program as "NAME@address"
+	 * @return the constant as a big-endian compiler lays it out, worked out here
+	 *         and not by the code under test
 	 */
-	private static Set<String> search(Program program) throws Exception {
-		CryptDatabase loaded = program.getLanguage().isBigEndian() ? bigEndianDatabase : database;
-		SignatureSearcher searcher = new SignatureSearcher(loaded.getSignatures());
-		Set<String> found = new TreeSet<>();
-		for (Finding finding : searcher.search(program, program.getMemory(), TaskMonitor.DUMMY)) {
-			found.add(finding.signature().getName() + "@" + finding.address());
-		}
-		return found;
-	}
-
-	/** Reverses the bytes of every word, turning little-endian words into big-endian ones. */
-	private static byte[] swapWords(byte[] bytes, int wordSize) {
+	private static byte[] bigEndian(String name) {
+		byte[] bytes = littleEndian(name);
+		int size = constant(name).getElementSize();
 		byte[] swapped = new byte[bytes.length];
 		for (int i = 0; i < bytes.length; i++) {
-			int word = i - (i % wordSize);
-			swapped[i] = bytes[word + wordSize - 1 - (i % wordSize)];
+			int element = i - (i % size);
+			swapped[i] = bytes[element + size - 1 - (i % size)];
 		}
 		return swapped;
+	}
+
+	/**
+	 * @return for example "AES_Encryption_SBox@00100400", or
+	 *         "SHA256_K[big]@00100400" for a constant found in one of two byte
+	 *         orders
+	 */
+	private static String describe(CryptSignature signature, Address address) {
+		String order = signature.getByteOrder() == null ? "" : "[" + signature.getByteOrder() + "]";
+		return signature.getName() + order + "@" + address;
+	}
+
+	/** @return every finding in the program, as {@link #describe} writes them */
+	private static Set<String> search(Program program) throws Exception {
+		SignatureSearcher searcher = new SignatureSearcher(database.getSignatures());
+		Set<String> found = new TreeSet<>();
+		for (Finding finding : searcher.search(program, program.getMemory(), TaskMonitor.DUMMY)) {
+			found.add(describe(finding.signature(), finding.address()));
+		}
+		return found;
 	}
 
 	@Test
@@ -102,7 +113,7 @@ class ShippedDatabaseTest {
 		long offset = BASE + 0x10;
 		for (CryptSignature signature : database.getSignatures()) {
 			builder.setBytes(Long.toHexString(offset), signature.getBytes());
-			expected.add(signature.getName() + "@" + builder.addr(offset));
+			expected.add(describe(signature, builder.addr(offset)));
 			// An odd gap, so that constants land on every alignment
 			offset += signature.getBytes().length + 37;
 		}
@@ -118,7 +129,7 @@ class ShippedDatabaseTest {
 	@Test
 	void findsByteTableInLittleEndianProgram() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._X86);
-		builder.setBytes("0x100400", signature("AES_Encryption_SBox").getBytes());
+		builder.setBytes("0x100400", littleEndian("AES_Encryption_SBox"));
 
 		assertEquals(Set.of("AES_Encryption_SBox@00100400"), search(program));
 	}
@@ -126,7 +137,7 @@ class ShippedDatabaseTest {
 	@Test
 	void findsByteTableInBigEndianProgram() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._PPC_32);
-		builder.setBytes("0x100400", signature("AES_Encryption_SBox").getBytes());
+		builder.setBytes("0x100400", littleEndian("AES_Encryption_SBox"));
 
 		assertEquals(Set.of("AES_Encryption_SBox@00100400"), search(program));
 	}
@@ -134,36 +145,75 @@ class ShippedDatabaseTest {
 	@Test
 	void findsWordTableInLittleEndianProgram() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._X86);
-		builder.setBytes("0x100400", signature("SHA256_K").getBytes());
+		builder.setBytes("0x100400", littleEndian("SHA256_K"));
 
 		// SHACAL-2 uses the same round constants as SHA-256
-		assertEquals(Set.of("SHA256_K@00100400", "SHACAL2_K@00100400"), search(program));
+		assertEquals(Set.of("SHA256_K[little]@00100400", "SHACAL2_K[little]@00100400"),
+			search(program));
 	}
 
 	@Test
 	void findsWordTableInBigEndianProgram() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._PPC_32);
-		// The same 32-bit round constants, as a big-endian compiler lays them out
-		builder.setBytes("0x100400", swapWords(signature("SHA256_K").getBytes(), 4));
+		builder.setBytes("0x100400", bigEndian("SHA256_K"));
 
-		assertEquals(Set.of("SHA256_K@00100400", "SHACAL2_K@00100400"), search(program));
+		assertEquals(Set.of("SHA256_K[big]@00100400", "SHACAL2_K[big]@00100400"),
+			search(program));
 	}
 
 	@Test
 	void findsDoubleWordTableInBigEndianProgram() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._PPC_32);
 		// 64-bit round constants are swapped eight bytes at a time
-		builder.setBytes("0x100400", swapWords(signature("SHA512_K").getBytes(), 8));
+		builder.setBytes("0x100400", bigEndian("SHA512_K"));
 
-		assertEquals(Set.of("SHA512_K@00100400"), search(program));
+		assertEquals(Set.of("SHA512_K[big]@00100400"), search(program));
 	}
 
 	@Test
-	void doesNotFindLittleEndianWordTableInBigEndianProgram() throws Exception {
-		Program program = programWithBlock(ProgramBuilder._PPC_32);
-		// A table in the other byte order is not what a big-endian program reads
-		builder.setBytes("0x100400", signature("SHA256_K").getBytes());
+	void findsBigEndianWordTableInLittleEndianProgram() throws Exception {
+		// Code that reads its tables byte by byte keeps them big-endian on any machine
+		Program program = programWithBlock(ProgramBuilder._X86);
+		builder.setBytes("0x100400", bigEndian("SHA256_K"));
 
-		assertEquals(Set.of(), search(program));
+		assertEquals(Set.of("SHA256_K[big]@00100400", "SHACAL2_K[big]@00100400"),
+			search(program));
+	}
+
+	@Test
+	void findsLittleEndianWordTableInBigEndianProgram() throws Exception {
+		Program program = programWithBlock(ProgramBuilder._PPC_32);
+		builder.setBytes("0x100400", littleEndian("SHA256_K"));
+
+		assertEquals(Set.of("SHA256_K[little]@00100400", "SHACAL2_K[little]@00100400"),
+			search(program));
+	}
+
+	@Test
+	void reportsWordTableThatReadsTheSameBothWaysOnce() throws Exception {
+		Program program = programWithBlock(ProgramBuilder._X86);
+		// Every word of this table repeats one byte four times
+		builder.setBytes("0x100400", littleEndian("Rijndael_Te4"));
+
+		assertEquals(Set.of("Rijndael_Te4@00100400"), search(program));
+	}
+
+	@Test
+	void noTwoConstantsShareALayoutUnlessKnown() {
+		Map<String, Set<String>> namesByLayout = new HashMap<>();
+		for (CryptSignature signature : database.getSignatures()) {
+			namesByLayout
+					.computeIfAbsent(HexFormat.of().formatHex(signature.getBytes()),
+						k -> new TreeSet<>())
+					.add(signature.getName());
+		}
+		for (Set<String> names : namesByLayout.values()) {
+			if (names.size() > 1) {
+				// The little-endian layout of one constant must not be the big-endian
+				// layout of another: a match could then not be told apart.
+				assertTrue(DatabaseFileTest.KNOWN_IDENTICAL.contains(names),
+					"constants with a layout in common: " + names);
+			}
+		}
 	}
 }
