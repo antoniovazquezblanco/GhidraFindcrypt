@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,7 +45,8 @@ class DatabaseFileTest {
 	 */
 	static final Set<Set<String>> KNOWN_IDENTICAL = Set.of(
 		Set.of("SHA256_K", "SHACAL2_K"),
-		Set.of("Salsa_exp16k", "ChaChaInitStates_expanded16k"));
+		Set.of("Salsa_exp16k", "ChaChaInitStates_expanded16k"),
+		Set.of("Salsa_exp32k", "ChaChaInitStates_expanded32k"));
 
 	private static List<JsonObject> entries;
 
@@ -125,6 +128,27 @@ class DatabaseFileTest {
 			assertTrue(length >= MIN_BYTES,
 				name + ": " + length + " bytes is shorter than the minimum of " + MIN_BYTES);
 		}
+	}
+
+	/** @return the bytes of the entry with the given name, read as ASCII text */
+	private static String textOf(String name) {
+		for (JsonObject entry : entries) {
+			if (entry.get("name").getAsString().equals(name)) {
+				byte[] bytes = HexFormat.of().parseHex(entry.get("hexBytes").getAsString());
+				return new String(bytes, StandardCharsets.US_ASCII);
+			}
+		}
+		throw new AssertionError("no entry named " + name);
+	}
+
+	@Test
+	void salsaAndChaChaConstantsSpellTheirText() {
+		// Both ciphers fill part of their initial state with one of two ASCII strings,
+		// chosen by the key size. Being text, these entries can be checked by reading them.
+		assertEquals("expand 32-byte k", textOf("Salsa_exp32k"));
+		assertEquals("expand 32-byte k", textOf("ChaChaInitStates_expanded32k"));
+		assertEquals("expand 16-byte k", textOf("Salsa_exp16k"));
+		assertEquals("expand 16-byte k", textOf("ChaChaInitStates_expanded16k"));
 	}
 
 	@Test
