@@ -190,6 +190,27 @@ class ShippedDatabaseTest {
 	}
 
 	@Test
+	void findsCrc32NibbleTableInBigEndianProgram() throws Exception {
+		// The case reported in #78: the sixteen-entry table, in a big-endian game
+		Program program = programWithBlock(ProgramBuilder._PPC_32);
+		builder.setBytes("0x100400", bigEndian("CRC32_nibble_tab"));
+
+		assertEquals(Set.of("CRC32_nibble_tab[big]@00100400"), search(program));
+	}
+
+	@Test
+	void findsBothCrc32TablesWithoutConfusingThem() throws Exception {
+		// The nibble table is every sixteenth entry of the byte table, so neither
+		// is a piece of the other
+		Program program = programWithBlock(ProgramBuilder._X86);
+		builder.setBytes("0x100400", littleEndian("CRC32_m_tab"));
+		builder.setBytes("0x101000", littleEndian("CRC32_nibble_tab"));
+
+		assertEquals(Set.of("CRC32_m_tab[little]@00100400", "CRC32_nibble_tab[little]@00101000"),
+			search(program));
+	}
+
+	@Test
 	void reportsWordTableThatReadsTheSameBothWaysOnce() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._X86);
 		// Every word of this table repeats one byte four times
