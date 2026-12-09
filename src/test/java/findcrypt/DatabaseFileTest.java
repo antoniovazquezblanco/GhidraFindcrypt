@@ -1,0 +1,123 @@
+package findcrypt;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+/**
+ * Checks the shipped signature file itself, independently of the code that
+ * loads it. These are the rules a new or edited entry has to respect.
+ */
+class DatabaseFileTest {
+
+	private static final Path DATABASE = Path.of("data", "database.json");
+
+	/** The shortest constant the file may contain, in bytes. */
+	private static final int MIN_BYTES = 4;
+
+	/**
+	 * Constants that really are shared by two algorithms and are therefore listed
+	 * twice. Nothing else may share its bytes with another entry.
+	 */
+	private static final Set<Set<String>> KNOWN_IDENTICAL = Set.of(
+		Set.of("SHA256_K", "SHACAL2_K"),
+		Set.of("Salsa_exp16k", "ChaChaInitStates_expanded16k"));
+
+	private static List<JsonObject> entries;
+
+	@BeforeAll
+	static void readDatabase() throws IOException {
+		entries = new ArrayList<>();
+		try (Reader reader = Files.newBufferedReader(DATABASE)) {
+			JsonArray array = JsonParser.parseReader(reader).getAsJsonArray();
+			for (JsonElement element : array) {
+				entries.add(element.getAsJsonObject());
+			}
+		}
+	}
+
+	@Test
+	void fileHasEntries() {
+		assertFalse(entries.isEmpty(), "the database has no entries");
+	}
+
+	@Test
+	void entriesHaveExactlyTheExpectedKeys() {
+		for (JsonObject entry : entries) {
+			assertEquals(Set.of("name", "hexBytes"), entry.keySet(), "unexpected keys in " + entry);
+		}
+	}
+
+	@Test
+	void namesAreUsableAsSymbolNames() {
+		for (JsonObject entry : entries) {
+			String name = entry.get("name").getAsString();
+			assertTrue(name.matches("[A-Za-z0-9_]+"),
+				"name must only use letters, digits and underscores: '" + name + "'");
+		}
+	}
+
+	@Test
+	void namesAreUnique() {
+		Set<String> seen = new TreeSet<>();
+		for (JsonObject entry : entries) {
+			String name = entry.get("name").getAsString();
+			assertTrue(seen.add(name), "duplicate name: " + name);
+		}
+	}
+
+	@Test
+	void hexBytesAreWellFormed() {
+		for (JsonObject entry : entries) {
+			String name = entry.get("name").getAsString();
+			String hex = entry.get("hexBytes").getAsString();
+			assertTrue(hex.matches("([0-9A-Fa-f]{2})+"),
+				name + ": hexBytes must be a non-empty, even-length hex string");
+		}
+	}
+
+	@Test
+	void constantsAreNotTooShort() {
+		for (JsonObject entry : entries) {
+			String name = entry.get("name").getAsString();
+			int length = entry.get("hexBytes").getAsString().length() / 2;
+			assertTrue(length >= MIN_BYTES,
+				name + ": " + length + " bytes is shorter than the minimum of " + MIN_BYTES);
+		}
+	}
+
+	@Test
+	void noUnexpectedIdenticalConstants() {
+		Map<String, Set<String>> namesByBytes = new HashMap<>();
+		for (JsonObject entry : entries) {
+			String hex = entry.get("hexBytes").getAsString().toUpperCase();
+			namesByBytes.computeIfAbsent(hex, k -> new TreeSet<>())
+					.add(entry.get("name").getAsString());
+		}
+		for (Set<String> names : namesByBytes.values()) {
+			if (names.size() > 1) {
+				assertTrue(KNOWN_IDENTICAL.contains(names),
+					"entries with identical bytes: " + names);
+			}
+		}
+	}
+}
