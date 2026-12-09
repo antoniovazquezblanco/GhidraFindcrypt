@@ -48,8 +48,15 @@ class FindingMarkupTest {
 	}
 
 	@BeforeEach
-	void createProgram() throws Exception {
-		builder = new ProgramBuilder("test", ProgramBuilder._X86);
+	void createLittleEndianProgram() throws Exception {
+		createProgram(ProgramBuilder._X86);
+	}
+
+	private void createProgram(String language) throws Exception {
+		if (builder != null) {
+			builder.dispose();
+		}
+		builder = new ProgramBuilder("test", language);
 		builder.createMemory("ram", "0x1000", 0x1000);
 		program = builder.getProgram();
 		log = new MessageLog();
@@ -92,6 +99,53 @@ class FindingMarkupTest {
 		markUp(finding(0x1234, TABLE));
 
 		assertEquals("byte[16]", dataTypeAt(0x1234));
+	}
+
+	@Test
+	void typesWordsStoredInTheByteOrderOfTheProgramAsWords() throws Exception {
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.LITTLE)));
+
+		assertEquals("dword[2]", dataTypeAt(0x1100));
+	}
+
+	@Test
+	void typesWordsOfEverySizeAsWords() throws Exception {
+		String hex = "0102030405060708";
+		markUp(
+			new Finding(builder.addr(0x1100), new CryptConstant("W16", hex, 2).getSignature(Endian.LITTLE)),
+			new Finding(builder.addr(0x1200), new CryptConstant("W32", hex, 4).getSignature(Endian.LITTLE)),
+			new Finding(builder.addr(0x1300), new CryptConstant("W64", hex, 8).getSignature(Endian.LITTLE)));
+
+		assertEquals("word[4]", dataTypeAt(0x1100));
+		assertEquals("dword[2]", dataTypeAt(0x1200));
+		assertEquals("qword[1]", dataTypeAt(0x1300));
+	}
+
+	@Test
+	void keepsWordsStoredInTheOtherByteOrderAsBytes() throws Exception {
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.BIG)));
+
+		assertEquals("byte[8]", dataTypeAt(0x1100));
+	}
+
+	@Test
+	void typesBigEndianWordsAsWordsInABigEndianProgram() throws Exception {
+		createProgram(ProgramBuilder._PPC_32);
+
+		markUp(new Finding(builder.addr(0x1100), WORDS.getSignature(Endian.BIG)),
+			new Finding(builder.addr(0x1200), WORDS.getSignature(Endian.LITTLE)));
+
+		assertEquals("dword[2]", dataTypeAt(0x1100));
+		assertEquals("byte[8]", dataTypeAt(0x1200));
+	}
+
+	@Test
+	void typesWordsThatReadTheSameBothWaysAsWords() throws Exception {
+		CryptConstant symmetric = new CryptConstant("SYMMETRIC", "636363637C7C7C7C", 4);
+
+		markUp(new Finding(builder.addr(0x1100), symmetric.getSignatures().get(0)));
+
+		assertEquals("dword[2]", dataTypeAt(0x1100));
 	}
 
 	@Test
