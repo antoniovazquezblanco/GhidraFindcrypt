@@ -119,6 +119,24 @@ class CryptDatabaseTest {
 	}
 
 	@Test
+	void rejectsWordLengthThatIsNotSupported() {
+		String message = messageFor("""
+			[{"name": "ODDWORDS", "wordLength": 3, "hexBytes": "010203040506"}]
+			""");
+		assertTrue(message.contains("'ODDWORDS'"), message);
+		assertTrue(message.contains("element size"), message);
+	}
+
+	@Test
+	void rejectsConstantThatIsNotAWholeNumberOfWords() {
+		String message = messageFor("""
+			[{"name": "RAGGED", "wordLength": 4, "hexBytes": "010203040506"}]
+			""");
+		assertTrue(message.contains("'RAGGED'"), message);
+		assertTrue(message.contains("whole number"), message);
+	}
+
+	@Test
 	void rejectsEntryWithoutName() {
 		String message = messageFor("""
 			[{"name": "GOOD", "hexBytes": "00112233"}, {"hexBytes": "00112233"}]
