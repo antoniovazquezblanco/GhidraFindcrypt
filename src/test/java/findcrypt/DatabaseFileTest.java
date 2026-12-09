@@ -34,6 +34,9 @@ class DatabaseFileTest {
 	/** The shortest constant the file may contain, in bytes. */
 	private static final int MIN_BYTES = 4;
 
+	/** The word sizes, in bytes, that a constant may be declared to be made of. */
+	private static final Set<Integer> WORD_LENGTHS = Set.of(2, 4, 8);
+
 	/**
 	 * Constants that really are shared by two algorithms and are therefore listed
 	 * twice. Nothing else may share its bytes with another entry.
@@ -61,9 +64,28 @@ class DatabaseFileTest {
 	}
 
 	@Test
-	void entriesHaveExactlyTheExpectedKeys() {
+	void entriesHaveOnlyTheExpectedKeys() {
 		for (JsonObject entry : entries) {
-			assertEquals(Set.of("name", "hexBytes"), entry.keySet(), "unexpected keys in " + entry);
+			Set<String> keys = new TreeSet<>(entry.keySet());
+			// Optional: only constants made of multi-byte words declare it
+			keys.remove("wordLength");
+			assertEquals(Set.of("name", "hexBytes"), keys, "unexpected keys in " + entry);
+		}
+	}
+
+	@Test
+	void wordLengthsDivideTheirConstant() {
+		for (JsonObject entry : entries) {
+			if (!entry.has("wordLength")) {
+				continue;
+			}
+			String name = entry.get("name").getAsString();
+			int wordLength = entry.get("wordLength").getAsInt();
+			int length = entry.get("hexBytes").getAsString().length() / 2;
+			assertTrue(WORD_LENGTHS.contains(wordLength),
+				name + ": wordLength must be one of " + WORD_LENGTHS + ", not " + wordLength);
+			assertEquals(0, length % wordLength, name + ": " + length +
+				" bytes is not a whole number of " + wordLength + "-byte words");
 		}
 	}
 
