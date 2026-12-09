@@ -1,11 +1,14 @@
 package findcrypt;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -130,15 +133,47 @@ class DatabaseFileTest {
 		}
 	}
 
-	/** @return the bytes of the entry with the given name, read as ASCII text */
-	private static String textOf(String name) {
+	/** @return the bytes of the entry with the given name */
+	private static byte[] bytesOf(String name) {
 		for (JsonObject entry : entries) {
 			if (entry.get("name").getAsString().equals(name)) {
-				byte[] bytes = HexFormat.of().parseHex(entry.get("hexBytes").getAsString());
-				return new String(bytes, StandardCharsets.US_ASCII);
+				return HexFormat.of().parseHex(entry.get("hexBytes").getAsString());
 			}
 		}
 		throw new AssertionError("no entry named " + name);
+	}
+
+	/** @return the bytes of the entry with the given name, read as ASCII text */
+	private static String textOf(String name) {
+		return new String(bytesOf(name), StandardCharsets.US_ASCII);
+	}
+
+	/**
+	 * Works out a CRC-32 lookup table from the polynomial, the way the code that
+	 * uses such a table was generated.
+	 *
+	 * @param bits how many bits of input the table handles per lookup: 8 for the
+	 *             usual 256-entry table, 4 for the 16-entry one
+	 * @return the table as little-endian 32-bit words
+	 */
+	private static byte[] crc32Table(int bits) {
+		ByteBuffer table = ByteBuffer.allocate((1 << bits) * Integer.BYTES)
+				.order(ByteOrder.LITTLE_ENDIAN);
+		for (int index = 0; index < (1 << bits); index++) {
+			int crc = index;
+			for (int bit = 0; bit < bits; bit++) {
+				// The reflected form of the polynomial 0x04C11DB7
+				crc = (crc >>> 1) ^ ((crc & 1) != 0 ? 0xEDB88320 : 0);
+			}
+			table.putInt(crc);
+		}
+		return table.array();
+	}
+
+	@Test
+	void crc32TablesMatchTheirPolynomial() {
+		assertArrayEquals(crc32Table(8), bytesOf("CRC32_m_tab"));
+		assertArrayEquals(crc32Table(4), bytesOf("CRC32_nibble_tab"));
 	}
 
 	@Test
