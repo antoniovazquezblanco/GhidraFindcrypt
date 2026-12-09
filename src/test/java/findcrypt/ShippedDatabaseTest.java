@@ -12,7 +12,6 @@ import java.util.TreeSet;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import ghidra.program.database.ProgramBuilder;
@@ -28,17 +27,26 @@ class ShippedDatabaseTest {
 	private static final long BASE = 0x100000;
 	private static final int BLOCK_SIZE = 0x40000;
 
+	/** The database as the analyzer loads it for a little-endian program. */
 	private static CryptDatabase database;
+	/** The database as the analyzer loads it for a big-endian program. */
+	private static CryptDatabase bigEndianDatabase;
 
 	private ProgramBuilder builder;
 
 	@BeforeAll
 	static void loadDatabase() throws Exception {
 		GhidraTestSupport.initializeGhidra();
-		database = new CryptDatabase();
+		database = load(false);
+		bigEndianDatabase = load(true);
+	}
+
+	private static CryptDatabase load(boolean bigEndian) throws Exception {
+		CryptDatabase loaded = new CryptDatabase(bigEndian);
 		try (Reader reader = Files.newBufferedReader(Path.of("data", "database.json"))) {
-			database.parse(reader);
+			loaded.parse(reader);
 		}
+		return loaded;
 	}
 
 	@AfterEach
@@ -62,9 +70,14 @@ class ShippedDatabaseTest {
 				.orElseThrow(() -> new AssertionError("no shipped signature named " + name));
 	}
 
-	/** @return every finding in the program as "NAME@address" */
+	/**
+	 * Searches with the database the analyzer would load for the program.
+	 *
+	 * @return every finding in the program as "NAME@address"
+	 */
 	private static Set<String> search(Program program) throws Exception {
-		SignatureSearcher searcher = new SignatureSearcher(database.getSignatures());
+		CryptDatabase loaded = program.getLanguage().isBigEndian() ? bigEndianDatabase : database;
+		SignatureSearcher searcher = new SignatureSearcher(loaded.getSignatures());
 		Set<String> found = new TreeSet<>();
 		for (Finding finding : searcher.search(program, program.getMemory(), TaskMonitor.DUMMY)) {
 			found.add(finding.signature().getName() + "@" + finding.address());
@@ -128,12 +141,29 @@ class ShippedDatabaseTest {
 	}
 
 	@Test
-	@Disabled("Word tables are only known in little-endian byte order so far, see #1 and #124")
 	void findsWordTableInBigEndianProgram() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._PPC_32);
 		// The same 32-bit round constants, as a big-endian compiler lays them out
 		builder.setBytes("0x100400", swapWords(signature("SHA256_K").getBytes(), 4));
 
-		assertTrue(search(program).contains("SHA256_K@00100400"));
+		assertEquals(Set.of("SHA256_K@00100400", "SHACAL2_K@00100400"), search(program));
+	}
+
+	@Test
+	void findsDoubleWordTableInBigEndianProgram() throws Exception {
+		Program program = programWithBlock(ProgramBuilder._PPC_32);
+		// 64-bit round constants are swapped eight bytes at a time
+		builder.setBytes("0x100400", swapWords(signature("SHA512_K").getBytes(), 8));
+
+		assertEquals(Set.of("SHA512_K@00100400"), search(program));
+	}
+
+	@Test
+	void doesNotFindLittleEndianWordTableInBigEndianProgram() throws Exception {
+		Program program = programWithBlock(ProgramBuilder._PPC_32);
+		// A table in the other byte order is not what a big-endian program reads
+		builder.setBytes("0x100400", signature("SHA256_K").getBytes());
+
+		assertEquals(Set.of(), search(program));
 	}
 }
