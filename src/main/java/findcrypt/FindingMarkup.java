@@ -1,14 +1,23 @@
 package findcrypt;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 import ghidra.app.util.importer.MessageLog;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.ArrayDataType;
 import ghidra.program.model.data.ByteDataType;
+import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.util.CodeUnitInsertionException;
 import ghidra.util.Msg;
+import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.InvalidInputException;
+import ghidra.util.task.TaskMonitor;
 
 /**
  * Records findings in a program so that the user can see them.
@@ -17,6 +26,9 @@ final class FindingMarkup {
 
 	/** Prefix of every label created, so that they group together when sorted. */
 	static final String LABEL_PREFIX = "CRYPT_";
+
+	/** Category of the analysis bookmarks created, as shown in the Bookmarks window. */
+	static final String BOOKMARK_CATEGORY = "Crypto Constant";
 
 	private final Program program;
 	private final MessageLog log;
@@ -31,36 +43,58 @@ final class FindingMarkup {
 	}
 
 	/**
-	 * Marks up one finding. A problem with one finding is reported to the log and
+	 * Marks up every finding. A problem with one finding is reported to the log and
 	 * does not stop the others from being marked up.
 	 */
-	void apply(Finding finding) {
-		CryptSignature signature = finding.signature();
-		Address found_addr = finding.address();
-
-		Msg.info(this, String.format("Labelled %s @ %s - %d bytes", signature.getName(),
-				found_addr.toString(), signature.getBytes().length));
-
-		// Add a symbol
-		try {
-			program.getSymbolTable().createLabel(found_addr, LABEL_PREFIX + signature.getName(), SourceType.ANALYSIS);
-		} catch (InvalidInputException e) {
-			log.appendMsg(String.format("Could not label %s at %s: %s", signature.getName(),
-					found_addr, e.getMessage()));
+	void apply(List<Finding> findings, TaskMonitor monitor) throws CancelledException {
+		// Ghidra keeps one bookmark per address and category, so findings that share
+		// an address have to be described together.
+		Map<Address, List<Finding>> byAddress = new LinkedHashMap<>();
+		for (Finding finding : findings) {
+			byAddress.computeIfAbsent(finding.address(), k -> new ArrayList<>()).add(finding);
 		}
 
-		// Add a comment
-		program.getListing().setComment(found_addr, 0, String.format("Crypt constant %s - %d bytes",
-				signature.getName(), signature.getBytes().length));
-
-		// Try to create an array
-		ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
-		try {
-			program.getListing().createData(found_addr, dt);
-		} catch (CodeUnitInsertionException e) {
-			// We failed to attach the datatype, this is probably due to existing data
-			// If that's the case, we probably don't want to overwrite it...
-			Msg.warn(this, "Could not apply datatype for crypt constant", e);
+		for (Map.Entry<Address, List<Finding>> entry : byAddress.entrySet()) {
+			monitor.checkCancelled();
+			applyAt(entry.getKey(), entry.getValue());
 		}
+	}
+
+	private void applyAt(Address address, List<Finding> findings) {
+		for (Finding finding : findings) {
+			CryptSignature signature = finding.signature();
+
+			Msg.info(this, String.format("Found %s @ %s - %d bytes", signature.getName(),
+					address.toString(), finding.length()));
+
+			// Add a symbol
+			try {
+				program.getSymbolTable().createLabel(address, LABEL_PREFIX + signature.getName(), SourceType.ANALYSIS);
+			} catch (InvalidInputException e) {
+				log.appendMsg(String.format("Could not label %s at %s: %s", signature.getName(),
+						address, e.getMessage()));
+			}
+
+			// Try to create an array
+			ArrayDataType dt = new ArrayDataType(new ByteDataType(), finding.length(), 1);
+			try {
+				program.getListing().createData(address, dt);
+			} catch (CodeUnitInsertionException e) {
+				// We failed to attach the datatype, this is probably due to existing data
+				// If that's the case, we probably don't want to overwrite it...
+				Msg.warn(this, "Could not apply datatype for crypt constant", e);
+			}
+		}
+
+		// Add a bookmark, so that every finding is listed in the Bookmarks window
+		program.getBookmarkManager().setBookmark(address, BookmarkType.ANALYSIS, BOOKMARK_CATEGORY,
+				describe(findings));
+	}
+
+	/** @return for example "SHA256_K (256 bytes), SHACAL2_K (256 bytes)" */
+	private static String describe(List<Finding> findings) {
+		return findings.stream()
+				.map(f -> String.format("%s (%d bytes)", f.signature().getName(), f.length()))
+				.collect(Collectors.joining(", "));
 	}
 }

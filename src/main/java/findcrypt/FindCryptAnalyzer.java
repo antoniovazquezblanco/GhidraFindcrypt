@@ -90,11 +90,7 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 
 		// ...and record each one in the program
 		FindingMarkup markup = new FindingMarkup(program, log);
-
-		for (Finding finding : searcher.search(program, set, monitor)) {
-			monitor.checkCancelled();
-			markup.apply(finding);
-		}
+		markup.apply(searcher.search(program, set, monitor), monitor);
 
 		return true;
 	}
