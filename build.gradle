@@ -32,6 +32,22 @@ else {
 }
 //----------------------END "DO NOT MODIFY" SECTION-------------------------------
 
+// Ghidra's extension build declares no repositories and ships no test framework,
+// so tests need both declared here.
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	testImplementation platform('org.junit:junit-bom:6.1.3')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+	useJUnitPlatform()
+}
+
 // Ghidra's per-user extension directory.
 def ghidraUserExtensionsDir = {
 	// 1. An explicit override (project property, then env variable).
