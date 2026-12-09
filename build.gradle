@@ -46,6 +46,11 @@ dependencies {
 
 test {
 	useJUnitPlatform()
+
+	// The tests read the signature database straight from the project directory.
+	// Without this, Gradle considers the tests up to date after a database edit
+	// and reports success without running them.
+	inputs.dir('data').withPropertyName('signatureDatabase').withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Ghidra's per-user extension directory.
