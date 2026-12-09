@@ -31,7 +31,6 @@ import ghidra.program.model.data.ByteDataType;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.util.CodeUnitInsertionException;
-import ghidra.util.InvalidNameException;
 import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.InvalidInputException;
@@ -113,12 +112,6 @@ public class FindCryptAnalyzer extends AbstractAnalyzer {
 
 				// Try to create an array
 				ArrayDataType dt = new ArrayDataType(new ByteDataType(), signature.getBytes().length, 1);
-				try {
-					dt.setName("CRYPT_"+ signature.getName());
-				} catch (InvalidNameException e) {
-					Msg.error(this, "Failed to name datatype " + "CRYPT_" + signature.getName(), e);
-				}
-
 				try {
 					program.getListing().createData(found_addr, dt);
 				} catch (CodeUnitInsertionException e) {
