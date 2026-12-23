@@ -42,7 +42,7 @@ jobs:
 
       - name: Install Ghidra ${{ matrix.ghidra }}
         id: setup-ghidra
-        uses: antoniovazquezblanco/setup-ghidra@v2.3.1
+        uses: antoniovazquezblanco/setup-ghidra@v2.3.2
         with:
           auth_token: ${{ secrets.GITHUB_TOKEN }}
           version: ${{ matrix.ghidra }}
