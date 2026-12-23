@@ -177,8 +177,9 @@ class DatabaseFileTest {
 		new CrcTable("CRC8_J1850_tab", 8, 0x1D, false, 8),
 		// CRC-16/XMODEM
 		new CrcTable("CRC16_XMODEM_tab", 16, 0x1021, false, 8),
-		// CRC-16/KERMIT, also known as CRC-16/CCITT
-		new CrcTable("CRC16_CCITT_tab", 16, 0x1021, true, 8),
+		// CRC-16/KERMIT, whose table CRC-16/X-25 shares. This is the "CCITT" CRC of PPP,
+		// HDLC and the Linux kernel; the CCITT-FALSE one uses the XMODEM table
+		new CrcTable("CRC16_KERMIT_tab", 16, 0x1021, true, 8),
 		// CRC-16/ARC, whose table CRC-16/MODBUS and CRC-16/USB share
 		new CrcTable("CRC16_ARC_tab", 16, 0x8005, true, 8),
 		// CRC-32/ISO-HDLC, the CRC-32 of zlib, PNG and Ethernet
