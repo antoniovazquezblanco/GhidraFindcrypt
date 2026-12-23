@@ -223,6 +223,25 @@ class DatabaseFileTest {
 		return table;
 	}
 
+	@Test
+	void everyCrcEntryIsChecked() {
+		// The tables above are listed by hand, so an entry added without being listed
+		// would never be compared with anything.
+		Set<String> listed = new TreeSet<>();
+		for (CrcTable crc : CRC_TABLES) {
+			listed.add(crc.name());
+		}
+		Set<String> inDatabase = new TreeSet<>();
+		for (JsonObject entry : entries) {
+			String name = entry.get("name").getAsString();
+			if (name.startsWith("CRC")) {
+				inDatabase.add(name);
+			}
+		}
+		assertEquals(listed, inDatabase,
+			"every database entry named CRC... must be described in CRC_TABLES");
+	}
+
 	@ParameterizedTest
 	@MethodSource("crcTables")
 	void crcTableMatchesItsPolynomial(CrcTable crc) {
