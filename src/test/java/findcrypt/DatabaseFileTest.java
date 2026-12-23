@@ -134,14 +134,19 @@ class DatabaseFileTest {
 		}
 	}
 
-	/** @return the bytes of the entry with the given name */
-	private static byte[] bytesOf(String name) {
+	/** @return the entry with the given name */
+	private static JsonObject entryOf(String name) {
 		for (JsonObject entry : entries) {
 			if (entry.get("name").getAsString().equals(name)) {
-				return HexFormat.of().parseHex(entry.get("hexBytes").getAsString());
+				return entry;
 			}
 		}
 		throw new AssertionError("no entry named " + name);
+	}
+
+	/** @return the bytes of the entry with the given name */
+	private static byte[] bytesOf(String name) {
+		return HexFormat.of().parseHex(entryOf(name).get("hexBytes").getAsString());
 	}
 
 	/** @return the bytes of the entry with the given name, read as ASCII text */
@@ -225,6 +230,20 @@ class DatabaseFileTest {
 			() -> crc.name() + " is not the table of a " + crc.width() + "-bit CRC with the " +
 				"polynomial 0x" + Long.toHexString(crc.polynomial()) +
 				(crc.reflected() ? ", reflected" : "") + ", " + crc.bits() + " bits per lookup");
+	}
+
+	@ParameterizedTest
+	@MethodSource("crcTables")
+	void crcTableDeclaresTheWidthOfItsWords(CrcTable crc) {
+		// The word length decides how the table is searched for in a program of the
+		// other byte order, which the bytes alone do not show. A table of single
+		// bytes declares none.
+		JsonObject entry = entryOf(crc.name());
+		int declared = entry.has("wordLength") ? entry.get("wordLength").getAsInt() : 0;
+		int expected = crc.width() == Byte.SIZE ? 0 : crc.width() / Byte.SIZE;
+		assertEquals(expected, declared, crc.name() + " is a table of " + crc.width() +
+			"-bit values, so its wordLength should be " +
+			(expected == 0 ? "left out" : String.valueOf(expected)));
 	}
 
 	@Test
