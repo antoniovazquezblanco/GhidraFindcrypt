@@ -166,6 +166,7 @@ class DatabaseFileTest {
 			return name;
 		}
 	}
+
 	static final List<CrcTable> CRC_TABLES = List.of(
 		// CRC-8/SAE-J1850
 		new CrcTable("CRC8_J1850_tab", 8, 0x1D, false, 8),
@@ -188,6 +189,12 @@ class DatabaseFileTest {
 		return Long.reverse(value) >>> (Long.SIZE - width);
 	}
 
+	/**
+	 * Works out a CRC lookup table from its parameters, the way the code that uses
+	 * such a table was generated.
+	 *
+	 * @return the table as little-endian words as wide as the CRC
+	 */
 	private static byte[] generateTable(CrcTable crc) {
 		int wordSize = crc.width() / Byte.SIZE;
 		long mask = (1L << crc.width()) - 1;
@@ -200,8 +207,7 @@ class DatabaseFileTest {
 			for (int bit = 0; bit < crc.bits(); bit++) {
 				if (crc.reflected()) {
 					value = (value >>> 1) ^ ((value & 1) != 0 ? polynomial : 0);
-				}
-				else {
+				} else {
 					value = ((value << 1) ^ ((value & topBit) != 0 ? polynomial : 0)) & mask;
 				}
 			}
@@ -216,8 +222,9 @@ class DatabaseFileTest {
 	@MethodSource("crcTables")
 	void crcTableMatchesItsPolynomial(CrcTable crc) {
 		assertArrayEquals(generateTable(crc), bytesOf(crc.name()),
-			crc.name() + " is not the table of the polynomial 0x" +
-				Long.toHexString(crc.polynomial()));
+			() -> crc.name() + " is not the table of a " + crc.width() + "-bit CRC with the " +
+				"polynomial 0x" + Long.toHexString(crc.polynomial()) +
+				(crc.reflected() ? ", reflected" : "") + ", " + crc.bits() + " bits per lookup");
 	}
 
 	@Test
