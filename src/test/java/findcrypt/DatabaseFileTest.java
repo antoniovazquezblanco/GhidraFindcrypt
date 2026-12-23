@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,9 +17,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -149,31 +150,74 @@ class DatabaseFileTest {
 	}
 
 	/**
-	 * Works out a CRC-32 lookup table from the polynomial, the way the code that
-	 * uses such a table was generated.
+	 * A CRC lookup table the database lists, and what it takes to check it.
 	 *
-	 * @param bits how many bits of input the table handles per lookup: 8 for the
-	 *             usual 256-entry table, 4 for the 16-entry one
-	 * @return the table as little-endian 32-bit words
+	 * @param name       the name of the entry
+	 * @param width      the width of the CRC in bits: 8, 16 or 32
+	 * @param polynomial the generator polynomial, written the usual way round
+	 *                   (0x1021, not its reflection 0x8408)
+	 * @param reflected  whether the CRC shifts bits out at the low end
+	 * @param bits       how many bits of input one lookup handles: 8 for the
+	 *                   usual 256-entry table, 4 for the 16-entry one
 	 */
-	private static byte[] crc32Table(int bits) {
-		ByteBuffer table = ByteBuffer.allocate((1 << bits) * Integer.BYTES)
-				.order(ByteOrder.LITTLE_ENDIAN);
-		for (int index = 0; index < (1 << bits); index++) {
-			int crc = index;
-			for (int bit = 0; bit < bits; bit++) {
-				// The reflected form of the polynomial 0x04C11DB7
-				crc = (crc >>> 1) ^ ((crc & 1) != 0 ? 0xEDB88320 : 0);
-			}
-			table.putInt(crc);
+	record CrcTable(String name, int width, long polynomial, boolean reflected, int bits) {
+		@Override
+		public String toString() {
+			return name;
 		}
-		return table.array();
+	}
+	static final List<CrcTable> CRC_TABLES = List.of(
+		// CRC-8/SAE-J1850
+		new CrcTable("CRC8_J1850_tab", 8, 0x1D, false, 8),
+		// CRC-16/XMODEM
+		new CrcTable("CRC16_XMODEM_tab", 16, 0x1021, false, 8),
+		// CRC-16/KERMIT, also known as CRC-16/CCITT
+		new CrcTable("CRC16_CCITT_tab", 16, 0x1021, true, 8),
+		// CRC-16/ARC, whose table CRC-16/MODBUS and CRC-16/USB share
+		new CrcTable("CRC16_ARC_tab", 16, 0x8005, true, 8),
+		// CRC-32/ISO-HDLC, the CRC-32 of zlib, PNG and Ethernet
+		new CrcTable("CRC32_m_tab", 32, 0x04C11DB7L, true, 8),
+		new CrcTable("CRC32_nibble_tab", 32, 0x04C11DB7L, true, 4));
+
+	static Stream<CrcTable> crcTables() {
+		return CRC_TABLES.stream();
 	}
 
-	@Test
-	void crc32TablesMatchTheirPolynomial() {
-		assertArrayEquals(crc32Table(8), bytesOf("CRC32_m_tab"));
-		assertArrayEquals(crc32Table(4), bytesOf("CRC32_nibble_tab"));
+	/** @return the value with its lowest {@code width} bits in the opposite order */
+	private static long reflect(long value, int width) {
+		return Long.reverse(value) >>> (Long.SIZE - width);
+	}
+
+	private static byte[] generateTable(CrcTable crc) {
+		int wordSize = crc.width() / Byte.SIZE;
+		long mask = (1L << crc.width()) - 1;
+		long topBit = 1L << (crc.width() - 1);
+		long polynomial = crc.reflected() ? reflect(crc.polynomial(), crc.width()) : crc.polynomial();
+		byte[] table = new byte[(1 << crc.bits()) * wordSize];
+		for (int index = 0; index < (1 << crc.bits()); index++) {
+			// A reflected CRC takes its input at the low end, the other kind at the high end
+			long value = crc.reflected() ? index : (long) index << (crc.width() - crc.bits());
+			for (int bit = 0; bit < crc.bits(); bit++) {
+				if (crc.reflected()) {
+					value = (value >>> 1) ^ ((value & 1) != 0 ? polynomial : 0);
+				}
+				else {
+					value = ((value << 1) ^ ((value & topBit) != 0 ? polynomial : 0)) & mask;
+				}
+			}
+			for (int i = 0; i < wordSize; i++) {
+				table[index * wordSize + i] = (byte) (value >>> (Byte.SIZE * i));
+			}
+		}
+		return table;
+	}
+
+	@ParameterizedTest
+	@MethodSource("crcTables")
+	void crcTableMatchesItsPolynomial(CrcTable crc) {
+		assertArrayEquals(generateTable(crc), bytesOf(crc.name()),
+			crc.name() + " is not the table of the polynomial 0x" +
+				Long.toHexString(crc.polynomial()));
 	}
 
 	@Test
