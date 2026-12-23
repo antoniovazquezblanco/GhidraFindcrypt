@@ -211,6 +211,37 @@ class ShippedDatabaseTest {
 	}
 
 	@Test
+	void findsTheCrcTablesTogetherWithoutConfusingThem() throws Exception {
+		// Four polynomials in five tables, two of them for the same polynomial 0x1021
+		// with the bits taken in opposite orders. Each must be reported once and as itself.
+		Program program = programWithBlock(ProgramBuilder._X86);
+		builder.setBytes("0x100400", littleEndian("CRC8_J1850_tab"));
+		builder.setBytes("0x100800", littleEndian("CRC16_XMODEM_tab"));
+		builder.setBytes("0x100C00", littleEndian("CRC16_KERMIT_tab"));
+		builder.setBytes("0x101000", littleEndian("CRC16_ARC_tab"));
+		builder.setBytes("0x101400", littleEndian("CRC32_m_tab"));
+
+		// A table of single bytes has no byte order to report
+		assertEquals(Set.of("CRC8_J1850_tab@00100400", "CRC16_XMODEM_tab[little]@00100800",
+			"CRC16_KERMIT_tab[little]@00100c00", "CRC16_ARC_tab[little]@00101000",
+			"CRC32_m_tab[little]@00101400"), search(program));
+	}
+
+	@Test
+	void findsTheCrcTablesTogetherInBigEndianProgram() throws Exception {
+		Program program = programWithBlock(ProgramBuilder._PPC_32);
+		builder.setBytes("0x100400", bigEndian("CRC8_J1850_tab"));
+		builder.setBytes("0x100800", bigEndian("CRC16_XMODEM_tab"));
+		builder.setBytes("0x100C00", bigEndian("CRC16_KERMIT_tab"));
+		builder.setBytes("0x101000", bigEndian("CRC16_ARC_tab"));
+		builder.setBytes("0x101400", bigEndian("CRC32_m_tab"));
+
+		assertEquals(Set.of("CRC8_J1850_tab@00100400", "CRC16_XMODEM_tab[big]@00100800",
+			"CRC16_KERMIT_tab[big]@00100c00", "CRC16_ARC_tab[big]@00101000",
+			"CRC32_m_tab[big]@00101400"), search(program));
+	}
+
+	@Test
 	void reportsWordTableThatReadsTheSameBothWaysOnce() throws Exception {
 		Program program = programWithBlock(ProgramBuilder._X86);
 		// Every word of this table repeats one byte four times
